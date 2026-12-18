@@ -34,6 +34,7 @@ type Router struct {
 	p2cWindow       func() time.Duration
 	onLeaseEvent    LeaseEventFunc
 	nodeTagResolver func(node.Hash) string
+	prefs           *xsync.Map[node.Hash, NodePref]
 }
 
 type RouterConfig struct {
@@ -55,6 +56,7 @@ func NewRouter(cfg RouterConfig) *Router {
 		p2cWindow:       cfg.P2CWindow,
 		onLeaseEvent:    cfg.OnLeaseEvent,
 		nodeTagResolver: cfg.NodeTagResolver,
+		prefs:           xsync.NewMap[node.Hash, NodePref](),
 	}
 }
 
@@ -413,7 +415,7 @@ func (r *Router) selectLiveRandomRoute(
 ) (node.Hash, *node.NodeEntry, uint64, error) {
 	var lastMissing node.Hash
 	for i := 0; i < livePickAttempts; i++ {
-		h, err := randomRoute(plat, stats, r.pool, targetDomain, r.authorities(), r.p2cWindow())
+		h, err := randomRouteWeighted(plat, stats, r.pool, targetDomain, r.authorities(), r.p2cWindow(), r.candidates(plat))
 		if err != nil {
 			return node.Zero, nil, 0, err
 		}

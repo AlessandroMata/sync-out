@@ -173,6 +173,15 @@ func (a *resinApp) initTopologyRuntime(engine *state.StateEngine) (*netutil.Retr
 			a.onLeaseEventForMetrics(e)
 		},
 	})
+	if prefs, err := engine.ListNodeRouting(); err != nil {
+		log.Printf("load node routing preferences: %v", err)
+	} else {
+		for _, p := range prefs {
+			if h, err := node.ParseHex(p.NodeHash); err == nil {
+				a.topoRuntime.router.SetNodePref(h, routing.NodePref{Priority: p.Priority, Weight: p.Weight})
+			}
+		}
+	}
 	a.topoRuntime.leaseCleaner = routing.NewLeaseCleaner(a.topoRuntime.router)
 	log.Println("Router and LeaseCleaner initialized")
 	return retryDL, nil

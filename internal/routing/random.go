@@ -31,8 +31,25 @@ func randomRoute(
 	authorities []string,
 	p2cWindow time.Duration,
 ) (node.Hash, error) {
+	return randomRouteWeighted(plat, stats, pool, targetDomain, authorities, p2cWindow, nil)
+}
+
+// randomRouteWeighted is randomRoute restricted to sel (lowest-priority
+// candidates, weight-proportional draws). sel == nil means the whole view.
+func randomRouteWeighted(
+	plat *platform.Platform,
+	stats *IPLoadStats,
+	pool PoolAccessor,
+	targetDomain string,
+	authorities []string,
+	p2cWindow time.Duration,
+	sel *weightedSet,
+) (node.Hash, error) {
 	view := plat.View()
 	size := view.Size()
+	if sel != nil {
+		size = len(sel.hashes)
+	}
 	if size == 0 {
 		return node.Zero, ErrNoAvailableNodes
 	}
@@ -40,7 +57,14 @@ func randomRoute(
 	rng := randomRouteRNGPool.Get().(*rand.Rand)
 	defer randomRouteRNGPool.Put(rng)
 
+	if sel != nil && sel.uneven {
+		return sel.pick(rng), nil
+	}
+
 	pick := func() (node.Hash, bool) {
+		if sel != nil {
+			return sel.pick(rng), true
+		}
 		return view.RandomPick(rng)
 	}
 

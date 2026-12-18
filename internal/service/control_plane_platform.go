@@ -13,6 +13,7 @@ import (
 	"github.com/Resinat/Resin/internal/node"
 	"github.com/Resinat/Resin/internal/nodestats"
 	"github.com/Resinat/Resin/internal/platform"
+	"github.com/Resinat/Resin/internal/routing"
 	"github.com/Resinat/Resin/internal/state"
 )
 
@@ -606,6 +607,8 @@ type NodeSummary struct {
 	ActiveConnections                int64     `json:"active_connections"`
 	RxBytesPerSec                    int64     `json:"rx_bytes_per_sec"`
 	TxBytesPerSec                    int64     `json:"tx_bytes_per_sec"`
+	Priority                         int       `json:"priority"`
+	Weight                           int       `json:"weight"`
 }
 
 // IsHealthyAndEnabled follows the node-summary health rule used by API/UI
@@ -632,6 +635,11 @@ func (s *ControlPlaneService) nodeEntryToSummary(h node.Hash, entry *node.NodeEn
 		FailureCount: int(entry.FailureCount.Load()),
 	}
 	ns.ActiveConnections, ns.RxBytesPerSec, ns.TxBytesPerSec = nodestats.Snapshot(h)
+	ns.Priority, ns.Weight = routing.DefaultPriority, routing.DefaultWeight
+	if s.Router != nil {
+		pref := s.Router.NodePref(h)
+		ns.Priority, ns.Weight = pref.Priority, pref.Weight
+	}
 
 	if s != nil && s.Pool != nil {
 		ns.Enabled = !s.Pool.IsNodeDisabled(h)

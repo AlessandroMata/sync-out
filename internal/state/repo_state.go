@@ -624,3 +624,39 @@ func (r *StateRepo) ListAccountHeaderRules() ([]model.AccountHeaderRule, error) 
 	}
 	return result, rows.Err()
 }
+
+// --- node routing (priority / weight) ---
+
+// NodeRouting is the per-node routing preference (SRV/MX-style).
+type NodeRouting struct {
+	NodeHash string
+	Priority int
+	Weight   int
+}
+
+// UpsertNodeRouting persists priority/weight for one node hash.
+func (r *StateRepo) UpsertNodeRouting(nr NodeRouting) error {
+	_, err := r.db.Exec(`
+		INSERT INTO node_routing (node_hash, priority, weight) VALUES (?, ?, ?)
+		ON CONFLICT(node_hash) DO UPDATE SET priority = excluded.priority, weight = excluded.weight
+	`, nr.NodeHash, nr.Priority, nr.Weight)
+	return err
+}
+
+// ListNodeRouting returns all persisted node routing preferences.
+func (r *StateRepo) ListNodeRouting() ([]NodeRouting, error) {
+	rows, err := r.db.Query("SELECT node_hash, priority, weight FROM node_routing")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	result := make([]NodeRouting, 0)
+	for rows.Next() {
+		var nr NodeRouting
+		if err := rows.Scan(&nr.NodeHash, &nr.Priority, &nr.Weight); err != nil {
+			return nil, err
+		}
+		result = append(result, nr)
+	}
+	return result, rows.Err()
+}

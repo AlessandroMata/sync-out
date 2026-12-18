@@ -19,7 +19,7 @@ import { formatDateTime, formatRelativeTime } from "../../lib/time";
 import { listPlatforms } from "../platforms/api";
 import type { Platform } from "../platforms/types";
 import { listSubscriptions } from "../subscriptions/api";
-import { getNode, listNodes, probeEgress, probeLatency, reconnectAllNodes, reconnectNode } from "./api";
+import { getNode, listNodes, probeEgress, probeLatency, reconnectAllNodes, reconnectNode, updateNodeRouting } from "./api";
 import type { NodeSummary } from "./types";
 import { getAllRegions, getRegionName } from "./regions";
 import type { NodeListFilters, NodeSortBy, SortOrder } from "./types";
@@ -267,6 +267,50 @@ function formatRate(bytesPerSec: number): string {
   return `${bytesPerSec} B/s`;
 }
 
+function RoutingNumberInput({
+  value,
+  min,
+  max,
+  title,
+  onSave,
+}: {
+  value: number;
+  min: number;
+  max: number;
+  title: string;
+  onSave: (next: number) => void;
+}) {
+  const [draft, setDraft] = useState(String(value));
+  useEffect(() => setDraft(String(value)), [value]);
+  const commit = () => {
+    const next = Number(draft);
+    if (!Number.isInteger(next) || next < min || next > max) {
+      setDraft(String(value));
+      return;
+    }
+    if (next !== value) {
+      onSave(next);
+    }
+  };
+  return (
+    <Input
+      type="number"
+      min={min}
+      max={max}
+      title={title}
+      value={draft}
+      style={{ width: "5.5rem" }}
+      onChange={(e) => setDraft(e.target.value)}
+      onBlur={commit}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") {
+          e.currentTarget.blur();
+        }
+      }}
+    />
+  );
+}
+
 export function NodesPage() {
   const { locale, t } = useI18n();
   const location = useLocation();
@@ -394,6 +438,18 @@ export function NodesPage() {
     onSuccess: async (result) => {
       await refreshNodes();
       showToast("success", t("重连完成：出口 IP={{ip}}", { ip: result.egress_ip || "-" }));
+    },
+    onError: async (error) => {
+      await refreshNodes();
+      showToast("error", formatApiErrorMessage(error, t));
+    },
+  });
+
+  const routingMutation = useMutation({
+    mutationFn: async (v: { hash: string; patch: { priority?: number; weight?: number } }) =>
+      updateNodeRouting(v.hash, v.patch),
+    onSuccess: async () => {
+      await refreshNodes();
     },
     onError: async (error) => {
       await refreshNodes();
@@ -644,6 +700,35 @@ export function NodesPage() {
     col.accessor("last_latency_probe_attempt", {
       header: t("上次探测"),
       cell: (info) => formatRelativeTime(info.getValue()),
+    }),
+    col.accessor("priority", {
+      header: () => (
+        <button type="button" className="table-sort-btn" onClick={() => changeSort("priority")}>
+          {t("优先级")}
+          <span>{sortIndicator(sortBy === "priority", sortOrder)}</span>
+        </button>
+      ),
+      cell: (info) => (
+        <RoutingNumberInput
+          value={info.getValue()}
+          min={0}
+          max={65535}
+          title={t("优先级（越小越优先，0-65535）")}
+          onSave={(priority) => routingMutation.mutate({ hash: info.row.original.node_hash, patch: { priority } })}
+        />
+      ),
+    }),
+    col.accessor("weight", {
+      header: t("权重"),
+      cell: (info) => (
+        <RoutingNumberInput
+          value={info.getValue()}
+          min={1}
+          max={1000}
+          title={t("权重（同优先级内按比例分配，1-1000）")}
+          onSave={(weight) => routingMutation.mutate({ hash: info.row.original.node_hash, patch: { weight } })}
+        />
+      ),
     }),
     col.accessor("failure_count", {
       header: () => (
@@ -956,6 +1041,26 @@ export function NodesPage() {
                   <div>
                     <span>{t("连续失败")}</span>
                     <p>{!detailNode.has_outbound ? "-" : detailNode.failure_count}</p>
+                  </div>
+                  <div>
+                    <span>{t("优先级")}</span>
+                    <RoutingNumberInput
+                      value={detailNode.priority}
+                      min={0}
+                      max={65535}
+                      title={t("优先级（越小越优先，0-65535）")}
+                      onSave={(priority) => routingMutation.mutate({ hash: detailNode.node_hash, patch: { priority } })}
+                    />
+                  </div>
+                  <div>
+                    <span>{t("权重")}</span>
+                    <RoutingNumberInput
+                      value={detailNode.weight}
+                      min={1}
+                      max={1000}
+                      title={t("权重（同优先级内按比例分配，1-1000）")}
+                      onSave={(weight) => routingMutation.mutate({ hash: detailNode.node_hash, patch: { weight } })}
+                    />
                   </div>
                   <div>
                     <span>{t("状态")}</span>
