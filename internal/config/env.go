@@ -63,6 +63,10 @@ type EnvConfig struct {
 	TokenCentral string
 	TokenDeploy  string
 
+	// Headscale (residential egress over tailnet); empty URL = disabled.
+	HeadscaleURL    string
+	HeadscaleAPIKey string
+
 	// Metrics
 	MetricThroughputIntervalSeconds   int
 	MetricThroughputRetentionSeconds  int
@@ -154,6 +158,8 @@ func LoadEnvConfig() (*EnvConfig, error) {
 	cfg.AdminToken = adminToken
 	cfg.TokenCentral = os.Getenv("SYNC_OUT_TOKEN_CENTRAL")
 	cfg.TokenDeploy = os.Getenv("SYNC_OUT_TOKEN_DEPLOY")
+	cfg.HeadscaleURL = strings.TrimRight(strings.TrimSpace(os.Getenv("RESIN_HEADSCALE_URL")), "/")
+	cfg.HeadscaleAPIKey = strings.TrimSpace(os.Getenv("RESIN_HEADSCALE_API_KEY"))
 	cfg.ProxyToken = proxyToken
 
 	// --- Metrics ---

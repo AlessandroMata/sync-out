@@ -1,0 +1,36 @@
+# Exemplo: sync-out dentro da tailnet do Headscale (saídas residenciais).
+# Não substitui o compose de produção; use como referência/override.
+#   TS_AUTHKEY: docker exec headscale headscale preauthkeys create --reusable \
+#     --expiration 24h --tags tag:sync-out   (veja docs/residencial.md)
+services:
+  tailscale:
+    image: tailscale/tailscale:stable
+    hostname: sync-out
+    environment:
+      TS_AUTHKEY: ${TS_AUTHKEY}
+      TS_STATE_DIR: /var/lib/tailscale
+      TS_USERSPACE: "false"
+      TS_EXTRA_ARGS: --login-server=https://hs.originworks.com.br --advertise-tags=tag:sync-out
+    cap_add: [NET_ADMIN]
+    devices: ["/dev/net/tun:/dev/net/tun"]
+    volumes: ["tailscale-state:/var/lib/tailscale"]
+    # portas do resin são publicadas AQUI (o resin compartilha esta rede)
+    ports: ["2260:2260"]
+    restart: unless-stopped
+
+  resin:
+    image: sync-out:latest # ajuste para a imagem de produção
+    network_mode: service:tailscale
+    depends_on: [tailscale]
+    environment:
+      RESIN_ADMIN_TOKEN: ${RESIN_ADMIN_TOKEN}
+      RESIN_PROXY_TOKEN: ${RESIN_PROXY_TOKEN}
+      RESIN_HEADSCALE_URL: http://headscale:8080 # exige o headscale alcançável pela rede do sidecar
+      RESIN_HEADSCALE_API_KEY: ${RESIN_HEADSCALE_API_KEY}
+    volumes:
+      - resin-state:/var/lib/resin
+    restart: unless-stopped
+
+volumes:
+  tailscale-state:
+  resin-state:

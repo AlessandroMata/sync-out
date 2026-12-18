@@ -3,6 +3,7 @@ import { AppShell } from "../components/AppShell";
 import { LoginPage } from "../features/auth/LoginPage";
 import { DashboardPage } from "../features/dashboard/DashboardPage";
 import { EndpointsPage } from "../features/endpoints/EndpointsPage";
+import { TailscalePage } from "../features/tailscale/TailscalePage";
 import { FirewallPage } from "../features/firewall/FirewallPage";
 import { TribunaisPage } from "../features/tribunais/TribunaisPage";
 import { GeoIPPage } from "../features/geoip/GeoIPPage";
@@ -39,6 +40,7 @@ export function AppRoutes() {
         <Route path="/subscriptions" element={<SubscriptionPage />} />
         <Route path="/nodes" element={<NodesRoute />} />
         <Route path="/endpoints" element={<EndpointsPage />} />
+        <Route path="/tailscale" element={<TailscalePage />} />
         <Route path="/firewall" element={<FirewallPage />} />
         <Route path="/tribunais" element={<TribunaisPage />} />
         <Route path="/rules" element={<RulesPage />} />
