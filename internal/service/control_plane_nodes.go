@@ -240,6 +240,38 @@ func (s *ControlPlaneService) ProbeEgress(hashStr string) (*probe.EgressProbeRes
 	return result, nil
 }
 
+// ReconnectNode tears down and rebuilds one node outbound, then probes its egress.
+func (s *ControlPlaneService) ReconnectNode(hashStr string) (*probe.EgressProbeResult, error) {
+	h, err := node.ParseHex(hashStr)
+	if err != nil {
+		return nil, invalidArg("node_hash: invalid format")
+	}
+	if _, ok := s.Pool.GetEntry(h); !ok {
+		return nil, notFound("node not found")
+	}
+	if s.Reconnect == nil || !s.Reconnect(h) {
+		return nil, internal("reconnect failed", nil)
+	}
+	return s.ProbeEgress(hashStr)
+}
+
+// ReconnectAll tears down and rebuilds every node outbound and queues an egress probe for
+// each one. Returns how many nodes were reconnected.
+func (s *ControlPlaneService) ReconnectAll() int {
+	if s.Reconnect == nil {
+		return 0
+	}
+	n := 0
+	s.Pool.RangeNodes(func(h node.Hash, _ *node.NodeEntry) bool {
+		if s.Reconnect(h) {
+			s.ProbeMgr.TriggerImmediateEgressProbe(h)
+			n++
+		}
+		return true
+	})
+	return n
+}
+
 // ProbeLatency triggers a synchronous latency probe and returns results.
 func (s *ControlPlaneService) ProbeLatency(hashStr string) (*probe.LatencyProbeResult, error) {
 	h, err := node.ParseHex(hashStr)

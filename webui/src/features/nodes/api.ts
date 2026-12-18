@@ -106,6 +106,18 @@ export async function probeEgress(hash: string): Promise<EgressProbeResult> {
   });
 }
 
+export async function reconnectNode(hash: string): Promise<EgressProbeResult> {
+  return apiRequest<EgressProbeResult>(`${basePath}/${hash}/actions/reconnect`, {
+    method: "POST",
+  });
+}
+
+export async function reconnectAllNodes(): Promise<{ reconnected: number }> {
+  return apiRequest<{ reconnected: number }>(`${basePath}/actions/reconnect-all`, {
+    method: "POST",
+  });
+}
+
 export async function probeLatency(hash: string): Promise<LatencyProbeResult> {
   return apiRequest<LatencyProbeResult>(`${basePath}/${hash}/actions/probe-latency`, {
     method: "POST",

@@ -465,3 +465,31 @@ func (p *mockPool) PublishOutbound(entry *node.NodeEntry, version uint64, previo
 	current, ok := p.GetEntry(entry.Hash)
 	return ok && current == entry && entry.RoutingVersion() == version && entry.Outbound.CompareAndSwap(previous, next)
 }
+
+func TestReconnectNode_RebuildsOutbound(t *testing.T) {
+	entry := newTestEntry(`{"type":"reconnect"}`)
+	pool := &mockPool{}
+	pool.addEntry(entry)
+
+	builder := &countingBuilder{}
+	mgr := NewOutboundManager(pool, builder)
+	mgr.EnsureNodeOutbound(entry.Hash)
+	before := entry.Outbound.Load()
+
+	if !mgr.ReconnectNode(entry.Hash) {
+		t.Fatal("expected ReconnectNode to succeed for a known node")
+	}
+	if builder.Count() != 2 {
+		t.Fatalf("expected Build called 2 times (initial + reconnect), got %d", builder.Count())
+	}
+	if !entry.HasOutbound() || entry.Outbound.Load() == before {
+		t.Fatal("expected a fresh outbound after reconnect")
+	}
+}
+
+func TestReconnectNode_UnknownNode(t *testing.T) {
+	mgr := NewOutboundManager(&mockPool{}, &countingBuilder{})
+	if mgr.ReconnectNode(newTestEntry(`{"type":"ausente"}`).Hash) {
+		t.Fatal("expected ReconnectNode to fail for an unknown node")
+	}
+}

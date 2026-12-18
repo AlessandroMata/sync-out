@@ -180,6 +180,18 @@ func (m *OutboundManager) Close() error {
 	return nil
 }
 
+// ReconnectNode tears down the node's outbound (for WireGuard, the tunnel itself) and
+// builds a fresh one from the same options. Returns false when the node is unknown.
+func (m *OutboundManager) ReconnectNode(hash node.Hash) bool {
+	entry, ok := m.pool.GetEntry(hash)
+	if !ok || m.isClosed() {
+		return false
+	}
+	m.RemoveNodeOutbound(entry)
+	m.EnsureNodeOutbound(hash)
+	return true
+}
+
 // RemoveNodeOutbound clears a node's outbound reference.
 // Accepts the entry directly because the node may already be deleted from the pool
 // (RemoveNodeFromSub deletes before firing onNodeRemoved callback).

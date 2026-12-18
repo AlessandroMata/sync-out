@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createColumnHelper } from "@tanstack/react-table";
-import { AlertTriangle, Eraser, Globe, RefreshCw, Sparkles, X, Zap } from "lucide-react";
+import { AlertTriangle, Eraser, Globe, Plug, RefreshCw, Sparkles, X, Zap } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { useLocation } from "react-router-dom";
 import { Badge } from "../../components/ui/Badge";
@@ -19,7 +19,7 @@ import { formatDateTime, formatRelativeTime } from "../../lib/time";
 import { listPlatforms } from "../platforms/api";
 import type { Platform } from "../platforms/types";
 import { listSubscriptions } from "../subscriptions/api";
-import { getNode, listNodes, probeEgress, probeLatency } from "./api";
+import { getNode, listNodes, probeEgress, probeLatency, reconnectAllNodes, reconnectNode } from "./api";
 import type { NodeSummary } from "./types";
 import { getAllRegions, getRegionName } from "./regions";
 import type { NodeListFilters, NodeSortBy, SortOrder } from "./types";
@@ -383,6 +383,27 @@ export function NodesPage() {
     }
   };
 
+  const reconnectMutation = useMutation({
+    mutationFn: async (hash: string) => reconnectNode(hash),
+    onSuccess: async (result) => {
+      await refreshNodes();
+      showToast("success", t("重连完成：出口 IP={{ip}}", { ip: result.egress_ip || "-" }));
+    },
+    onError: async (error) => {
+      await refreshNodes();
+      showToast("error", formatApiErrorMessage(error, t));
+    },
+  });
+
+  const reconnectAllMutation = useMutation({
+    mutationFn: reconnectAllNodes,
+    onSuccess: async (result) => {
+      await refreshNodes();
+      showToast("success", t("已重连 {{count}} 个节点", { count: result.reconnected }));
+    },
+    onError: (error) => showToast("error", formatApiErrorMessage(error, t)),
+  });
+
   const probeEgressMutation = useMutation({
     mutationFn: async (hash: string) => probeEgress(hash),
     onSuccess: async (result) => {
@@ -661,6 +682,15 @@ export function NodesPage() {
             <Button
               size="sm"
               variant="ghost"
+              title={t("重连")}
+              onClick={() => reconnectMutation.mutate(node.node_hash)}
+              disabled={reconnectMutation.isPending && reconnectMutation.variables === node.node_hash}
+            >
+              <Plug size={14} />
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
               title={t("触发延迟探测")}
               onClick={() => void runProbeLatency(node.node_hash)}
               disabled={isProbePending(node.node_hash, "latency")}
@@ -805,6 +835,10 @@ export function NodesPage() {
               <Button size="sm" variant="secondary" onClick={refreshNodes} disabled={nodesQuery.isFetching} style={{ minHeight: "32px", height: "32px", padding: "0 0.75rem", display: "flex", alignItems: "center", gap: "0.25rem" }}>
                 <RefreshCw size={16} className={nodesQuery.isFetching ? "spin" : undefined} />
                 {t("刷新")}
+              </Button>
+              <Button size="sm" variant="secondary" onClick={() => reconnectAllMutation.mutate()} disabled={reconnectAllMutation.isPending} style={{ minHeight: "32px", height: "32px", padding: "0 0.75rem", display: "flex", alignItems: "center", gap: "0.25rem" }}>
+                <Plug size={16} />
+                {reconnectAllMutation.isPending ? t("重连中...") : t("全部重连")}
               </Button>
               <Button size="sm" variant="secondary" onClick={resetFilters} style={{ minHeight: "32px", height: "32px", padding: "0 0.75rem", display: "flex", alignItems: "center", gap: "0.25rem" }}>
                 <Eraser size={16} />
@@ -990,6 +1024,19 @@ export function NodesPage() {
                       disabled={isProbePending(detailNode.node_hash, "egress")}
                     >
                       {isProbePending(detailNode.node_hash, "egress") ? t("探测中...") : t("触发出口探测")}
+                    </Button>
+                  </div>
+                  <div className="platform-op-item">
+                    <div className="platform-op-copy">
+                      <h5>{t("重连")}</h5>
+                      <p className="platform-op-hint">{t("断开并重建节点出站（VPN 隧道），然后检查出口 IP。")}</p>
+                    </div>
+                    <Button
+                      variant="secondary"
+                      onClick={() => reconnectMutation.mutate(detailNode.node_hash)}
+                      disabled={reconnectMutation.isPending}
+                    >
+                      {reconnectMutation.isPending ? t("重连中...") : t("重连")}
                     </Button>
                   </div>
                   <div className="platform-op-item">

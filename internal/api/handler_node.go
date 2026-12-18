@@ -199,6 +199,25 @@ func HandleProbeEgress(cp *service.ControlPlaneService) http.HandlerFunc {
 	}
 }
 
+// HandleReconnectNode returns a handler for POST /api/v1/nodes/{hash}/actions/reconnect.
+func HandleReconnectNode(cp *service.ControlPlaneService) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		result, err := cp.ReconnectNode(PathParam(r, "hash"))
+		if err != nil {
+			writeServiceError(w, err)
+			return
+		}
+		WriteJSON(w, http.StatusOK, result)
+	}
+}
+
+// HandleReconnectAll returns a handler for POST /api/v1/nodes/actions/reconnect-all.
+func HandleReconnectAll(cp *service.ControlPlaneService) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		WriteJSON(w, http.StatusOK, map[string]int{"reconnected": cp.ReconnectAll()})
+	}
+}
+
 // HandleProbeLatency returns a handler for POST /api/v1/nodes/{hash}/actions/probe-latency.
 func HandleProbeLatency(cp *service.ControlPlaneService) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {

@@ -604,6 +604,12 @@ Note: Once enabled, requests without authentication information are rejected ins
   "P2C 延迟衰减窗口": "P2C latency decay window",
   "(已手动修改)": "(manually edited)",
   "触发出口探测": "Trigger egress probe",
+  "重连": "Reconnect",
+  "全部重连": "Reconnect all",
+  "重连中...": "Reconnecting...",
+  "重连完成：出口 IP={{ip}}": "Reconnected: egress IP={{ip}}",
+  "已重连 {{count}} 个节点": "Reconnected {{count}} nodes",
+  "断开并重建节点出站（VPN 隧道），然后检查出口 IP。": "Tear down and rebuild the node outbound (VPN tunnel), then check the egress IP.",
   "触发延迟探测": "Trigger latency probe",
   "当前浏览器不支持 DecompressionStream，无法自动解压":
     "Current browser does not support DecompressionStream; automatic decompression is unavailable.",

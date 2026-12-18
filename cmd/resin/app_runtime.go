@@ -382,6 +382,7 @@ func (a *resinApp) buildNetworkServers(engine *state.StateEngine) error {
 		ProbeMgr:       a.topoRuntime.probeMgr,
 		GeoIP:          a.geoSvc,
 		MatcherRuntime: a.accountMatcher,
+		Reconnect:      a.topoRuntime.outboundMgr.ReconnectNode,
 	}
 
 	apiSrv := api.NewServerWithAddress(
