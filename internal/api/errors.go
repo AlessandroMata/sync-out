@@ -53,6 +53,9 @@ func writeServiceError(w http.ResponseWriter, err error) {
 			status = http.StatusNotFound
 		case "CONFLICT":
 			status = http.StatusConflict
+		case "chave_so_por_env":
+			WriteJSON(w, http.StatusBadRequest, map[string]string{"codigo": svcErr.Code, "mensagem": svcErr.Message})
+			return
 		default:
 			status = http.StatusInternalServerError
 		}

@@ -917,3 +917,31 @@ func TestStateRepo_ConcurrentWrites(t *testing.T) {
 func itoa(i int) string {
 	return strconv.Itoa(i)
 }
+
+func TestNordPrivateKey_NotPersistedAndMigrationClears(t *testing.T) {
+	repo := newTestStateRepo(t)
+	sub := model.Subscription{ID: "nk", Name: "nk", SourceType: "nordvpn", NordCountryID: 30, NordMaxConnections: 2, UpdateIntervalNs: int64(time.Minute)}
+	if err := repo.UpsertSubscription(sub); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repo.db.Exec(`UPDATE subscriptions SET nord_private_key = 'SECRET'`); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.UpsertSubscription(sub); err != nil { // upsert must not touch the column
+		t.Fatal(err)
+	}
+	if _, err := repo.db.Exec(`UPDATE schema_migrations SET version = 15`); err != nil {
+		t.Fatal(err)
+	}
+	if err := MigrateStateDB(repo.db); err != nil {
+		t.Fatal(err)
+	}
+	var key string
+	if err := repo.db.QueryRow(`SELECT nord_private_key FROM subscriptions WHERE id = 'nk'`).Scan(&key); err != nil || key != "" {
+		t.Fatalf("key=%q err=%v", key, err)
+	}
+	subs, err := repo.ListSubscriptions()
+	if err != nil || len(subs) != 1 || subs[0].NordCountryID != 30 {
+		t.Fatalf("subs=%+v err=%v", subs, err)
+	}
+}
