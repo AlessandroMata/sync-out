@@ -1,11 +1,13 @@
 package service
 
 import (
+	"encoding/json"
 	"strings"
 	"time"
 
 	"github.com/Resinat/Resin/internal/node"
 	"github.com/Resinat/Resin/internal/probe"
+	"github.com/Resinat/Resin/internal/state"
 	"github.com/Resinat/Resin/internal/subscription"
 )
 
@@ -286,4 +288,47 @@ func (s *ControlPlaneService) ProbeLatency(hashStr string) (*probe.LatencyProbeR
 		return nil, internal("latency probe failed", err)
 	}
 	return result, nil
+}
+
+// UpdateNode patches the routing priority (0..65535, lower preferred) and
+// weight (1..1000) of one node and persists them by node hash.
+func (s *ControlPlaneService) UpdateNode(hashStr string, patchJSON json.RawMessage) (*NodeSummary, error) {
+	h, err := node.ParseHex(hashStr)
+	if err != nil {
+		return nil, invalidArg("node_hash: invalid format")
+	}
+	entry, ok := s.Pool.GetEntry(h)
+	if !ok {
+		return nil, notFound("node not found")
+	}
+	patch, perr := parseMergePatch(patchJSON)
+	if perr != nil {
+		return nil, perr
+	}
+	if verr := patch.validateFields(map[string]bool{"priority": true, "weight": true}, func(f string) string { return "unknown field: " + f }); verr != nil {
+		return nil, verr
+	}
+	pref := s.Router.NodePref(h)
+	if v, ok, e := patch.optionalInt("priority"); e != nil {
+		return nil, e
+	} else if ok {
+		if v < 0 || v > 65535 {
+			return nil, invalidArg("priority: must be between 0 and 65535")
+		}
+		pref.Priority = v
+	}
+	if v, ok, e := patch.optionalInt("weight"); e != nil {
+		return nil, e
+	} else if ok {
+		if v < 1 || v > 1000 {
+			return nil, invalidArg("weight: must be between 1 and 1000")
+		}
+		pref.Weight = v
+	}
+	if err := s.Engine.UpsertNodeRouting(state.NodeRouting{NodeHash: h.Hex(), Priority: pref.Priority, Weight: pref.Weight}); err != nil {
+		return nil, internal("persist node routing", err)
+	}
+	s.Router.SetNodePref(h, pref)
+	ns := s.nodeEntryToSummary(h, entry)
+	return &ns, nil
 }

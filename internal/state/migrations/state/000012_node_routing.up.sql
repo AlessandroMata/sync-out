@@ -1,0 +1,5 @@
+CREATE TABLE IF NOT EXISTS node_routing (
+    node_hash TEXT PRIMARY KEY,
+    priority  INTEGER NOT NULL DEFAULT 10 CHECK (priority BETWEEN 0 AND 65535),
+    weight    INTEGER NOT NULL DEFAULT 1 CHECK (weight BETWEEN 1 AND 1000)
+);

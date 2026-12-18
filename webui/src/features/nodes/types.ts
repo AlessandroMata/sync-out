@@ -27,6 +27,8 @@ export type NodeSummary = {
   active_connections?: number;
   rx_bytes_per_sec?: number;
   tx_bytes_per_sec?: number;
+  priority: number;
+  weight: number;
 };
 
 export type PageResponse<T> = {
@@ -38,7 +40,7 @@ export type PageResponse<T> = {
   unique_healthy_egress_ips: number;
 };
 
-export type NodeSortBy = "tag" | "created_at" | "failure_count" | "region";
+export type NodeSortBy = "tag" | "created_at" | "failure_count" | "region" | "priority";
 export type SortOrder = "asc" | "desc";
 
 export type NodeListFilters = {

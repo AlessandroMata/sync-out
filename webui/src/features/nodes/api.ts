@@ -106,6 +106,17 @@ export async function probeEgress(hash: string): Promise<EgressProbeResult> {
   });
 }
 
+export async function updateNodeRouting(
+  hash: string,
+  patch: { priority?: number; weight?: number },
+): Promise<NodeSummary> {
+  const data = await apiRequest<ApiNodeSummary>(`${basePath}/${hash}`, {
+    method: "PATCH",
+    body: patch,
+  });
+  return normalizeNode(data);
+}
+
 export async function reconnectNode(hash: string): Promise<EgressProbeResult> {
   return apiRequest<EgressProbeResult>(`${basePath}/${hash}/actions/reconnect`, {
     method: "POST",

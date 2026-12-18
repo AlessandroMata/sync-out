@@ -42,6 +42,8 @@ func compareNodeSummaries(sortBy string, a, b service.NodeSummary) int {
 		order = cmp.Compare(a.FailureCount, b.FailureCount)
 	case "region":
 		order = strings.Compare(a.Region, b.Region)
+	case "priority":
+		order = cmp.Compare(a.Priority, b.Priority)
 	default:
 		order = strings.Compare(nodeTagSortKey(a), nodeTagSortKey(b))
 	}
@@ -152,7 +154,7 @@ func HandleListNodes(cp *service.ControlPlaneService) http.HandlerFunc {
 			return
 		}
 
-		sorting, ok := parseSortingOrWriteInvalid(w, r, []string{"tag", "created_at", "failure_count", "region"}, "tag", "asc")
+		sorting, ok := parseSortingOrWriteInvalid(w, r, []string{"tag", "created_at", "failure_count", "region", "priority"}, "tag", "asc")
 		if !ok {
 			return
 		}
@@ -228,5 +230,21 @@ func HandleProbeLatency(cp *service.ControlPlaneService) http.HandlerFunc {
 			return
 		}
 		WriteJSON(w, http.StatusOK, result)
+	}
+}
+
+// HandleUpdateNode returns a handler for PATCH /api/v1/nodes/{hash}.
+func HandleUpdateNode(cp *service.ControlPlaneService) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		body, ok := readRawBodyOrWriteInvalid(w, r)
+		if !ok {
+			return
+		}
+		n, err := cp.UpdateNode(PathParam(r, "hash"), body)
+		if err != nil {
+			writeServiceError(w, err)
+			return
+		}
+		WriteJSON(w, http.StatusOK, n)
 	}
 }
