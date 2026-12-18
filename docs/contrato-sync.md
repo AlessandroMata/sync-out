@@ -43,7 +43,7 @@ tribunais:
      saidas: {prioridade_max: 10}, tipos_aceitos: [residencial, isp]}
 ```
 
-Validação: `chave` ~ `^\d\.\d\d:[A-Z_]+$`; `hosts` como `dominio.tld` ou `*.dominio.tld`; `vagas_por_ip >= 1`; demais números `>= 0`; chaves únicas; `tipos_aceitos` só com `vpn|datacenter|residencial|isp` (também no `dry_run`); campos desconhecidos são rejeitados.
+Validação: `chave` ~ `^\d\.\d\d:[A-Z0-9_]+$`; `hosts` como `dominio.tld` ou `*.dominio.tld`; `vagas_por_ip >= 1`; demais números `>= 0`; chaves únicas; `tipos_aceitos` só com `vpn|datacenter|residencial|isp` (também no `dry_run`); campos desconhecidos são rejeitados.
 
 ## Edição por chave, histórico e estatísticas
 
