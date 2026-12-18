@@ -4,8 +4,8 @@ Rotas novas do gateway de saídas. Autenticação por `Authorization: Bearer <to
 
 | Token (env)                | Acessa                                                        |
 |----------------------------|---------------------------------------------------------------|
-| `RESIN_ADMIN_TOKEN`        | tudo                                                          |
-| `SYNC_OUT_TOKEN_CENTRAL`   | `reservas`, `reservas/lote`, `bloqueios`, `GET tribunais`     |
+| `RESIN_ADMIN_TOKEN`        | tudo (só ele acessa `POST blacklist/{id}/liberar`)            |
+| `SYNC_OUT_TOKEN_CENTRAL`   | `reservas`, `reservas/lote`, `bloqueios`, `GET tribunais`, `GET blacklist` |
 | `SYNC_OUT_TOKEN_DEPLOY`    | `GET`/`PUT tribunais/config`                                  |
 
 Sem cabeçalho → `401`. Token errado ou de outro escopo → `403`. A comparação é em tempo constante.
@@ -31,6 +31,18 @@ Outras envs: `SYNC_OUT_PROXY_URL_INTERNO` (padrão `http://sync-out:2260`) e `SY
   O proxy com usuário `publica.<conta>` (sem senha) sai por esse node. `DELETE` remove a lease (se a conta ainda tiver outra
   reserva, a lease passa para a mais longa). TTL vencido: reserva e lease somem (varredura a cada 5 s).
 - **Bloqueio** de (node, chave) tira o node dos candidatos da chave até `ate`. Persistido (sobrevive a restart), assim como o uso diário e a config.
+- **Blacklist** = a própria tabela de bloqueios (fonte única; o Sync central envia suas barreiras por `POST /bloqueios`). Cada bloqueio guarda
+  `ip` (egress medido no momento do bloqueio), `origem` (`sync-out | central | manual`; padrão `central` com o token central e `manual` com o admin),
+  `evidencia` e `inicio`. **Histórico**: ao vencer ou ser liberado o bloqueio não é apagado, só marcado (`liberado_em`, `liberado_por`
+  = `sistema | central | admin`, `motivo_liberacao` = `vencido | desbloqueio | <texto>`); o histórico é podado após **30 dias**.
+- `POST /bloqueios` aceita `ate` (RFC3339, futuro) no lugar de `minutos` (os dois juntos → `400`) e `saida` como `<lista>/<tag>`, hash **ou IP de egress**
+  (resolve para a saída cujo egress atual é esse IP; IP desconhecido → `404 saida_desconhecida`). **Idempotente**: se (saída, chave) já tem bloqueio
+  ativo, só **estende** o fim quando o novo for maior (nunca encurta, nunca duplica) e atualiza `motivo`/`evidencia` quando enviados. Origem inválida → `400`.
+- `GET /blacklist` lista os bloqueios ativos por `fim` crescente (filtros `?chave=&motivo=&tipo=`, iguais exatos). `vezes_7d` = bloqueios daquele IP
+  naquela chave nos últimos 7 dias (inclui o atual). `resumo.chaves_sem_saida` = chaves em que **todas** as saídas elegíveis (no ar, tipo aceito,
+  dentro de `prioridade_max`) estão barradas (chave sem nenhuma elegível não entra). O resumo ignora os filtros.
+- `POST /blacklist/{id}/liberar {"motivo": "..."}` (admin): motivo obrigatório (`400`), id inexistente/já liberado → `404`, sucesso → `204`.
+  Mesmo efeito do `DELETE /bloqueios`, mas gravando `liberado_por=admin` e o motivo.
 - `proxima_vaga_em`: menor `expira_em` entre as reservas que ocupam as vagas, ou fim do bloqueio, ou meia-noite (`teto_diario`).
 
 Config (YAML) — campos omitidos herdam de `padrao`:
@@ -97,9 +109,11 @@ components:
       type: object
       required: [saida, chave]
       properties:
-        saida: {type: string, description: node_hash ou tag}
+        saida: {type: string, description: "node_hash, tag (<lista>/<tag>) ou IP de egress atual"}
         chave: {type: string}
-        minutos: {type: integer, minimum: 0, description: omitido/0 = descanso_minutos da chave}
+        minutos: {type: integer, minimum: 0, description: omitido/0 = descanso_minutos da chave; não vem junto de ate}
+        ate: {type: string, format: date-time, description: fim do bloqueio (futuro); alternativa a minutos}
+        origem: {type: string, enum: [sync-out, central, manual], description: padrão central (manual com token admin)}
         motivo: {type: string}
         evidencia: {type: string}
     Bloqueio:
@@ -220,6 +234,56 @@ paths:
         - {name: saida, in: path, required: true, schema: {type: string}}
         - {name: chave, in: path, required: true, schema: {type: string}}
       responses: {"204": {description: sempre}}
+  /api/v1/blacklist:
+    get:
+      summary: Bloqueios ativos (fim asc) + resumo. Escopo central (ou admin).
+      parameters:
+        - {name: chave, in: query, schema: {type: string}}
+        - {name: motivo, in: query, schema: {type: string}}
+        - {name: tipo, in: query, schema: {type: string}}
+      responses:
+        "200":
+          description: ok
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: {type: integer}
+                        ip: {type: string}
+                        saida: {type: string, description: node_hash}
+                        saida_tag: {type: string}
+                        tipo: {type: string}
+                        chave: {type: string}
+                        rotulo: {type: string}
+                        motivo: {type: string}
+                        evidencia: {type: string}
+                        origem: {type: string, enum: [sync-out, central, manual]}
+                        inicio: {type: string, format: date-time, description: "vazio em bloqueios anteriores à migração 21"}
+                        fim: {type: string, format: date-time}
+                        segundos_restantes: {type: integer}
+                        vezes_7d: {type: integer}
+                  resumo:
+                    type: object
+                    properties:
+                      ips_barrados: {type: integer}
+                      tribunais: {type: integer}
+                      chaves_sem_saida: {type: array, items: {type: string}}
+  /api/v1/blacklist/{id}/liberar:
+    post:
+      summary: Libera o bloqueio ativo (mantém no histórico). Só token admin.
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: integer}}
+      requestBody: {required: true, content: {application/json: {schema: {type: object, required: [motivo], properties: {motivo: {type: string}}}}}}
+      responses:
+        "204": {description: liberado}
+        "400": {description: motivo ausente, content: {application/json: {schema: {$ref: "#/components/schemas/Erro"}}}}
+        "404": {description: bloqueio ativo não encontrado, content: {application/json: {schema: {$ref: "#/components/schemas/Erro"}}}}
   /api/v1/saidas:
     get:
       summary: Todas as saídas com tipo, estado, reservas e bloqueios. Escopo central (ou admin).
@@ -277,6 +341,15 @@ curl -s -X POST http://sync-out:2260/api/v1/reservas -H "Authorization: Bearer $
 curl -s -X POST http://sync-out:2260/api/v1/bloqueios -H "Authorization: Bearer $SYNC_OUT_TOKEN_CENTRAL" \
   -d '{"saida":"nord-br-12","chave":"8.05:PJE","minutos":30,"motivo":"captcha"}'
 # 201 {"saida":"3f9a…","chave":"8.05:PJE","ip":"203.0.113.7","ate":"2026-12-18T15:30:00Z"}
+
+# bloqueio por IP de egress, com fim absoluto e origem (idempotente: repetir só estende)
+curl -s -X POST http://sync-out:2260/api/v1/bloqueios -H "Authorization: Bearer $SYNC_OUT_TOKEN_CENTRAL" \
+  -d '{"saida":"203.0.113.7","chave":"8.05:PJE","ate":"2026-12-18T16:00:00Z","motivo":"captcha","origem":"central"}'
+
+# blacklist (admin ou central) e liberação (admin)
+curl -s "http://sync-out:2260/api/v1/blacklist?chave=8.05:PJE" -H "Authorization: Bearer $SYNC_OUT_TOKEN_CENTRAL"
+curl -s -X POST http://sync-out:2260/api/v1/blacklist/42/liberar -H "Authorization: Bearer $RESIN_ADMIN_TOKEN" \
+  -d '{"motivo":"falso positivo"}'   # 204
 
 # config: dry-run, depois aplica
 curl -s -X PUT "http://sync-out:2260/api/v1/tribunais/config?dry_run=1" -H "Authorization: Bearer $SYNC_OUT_TOKEN_DEPLOY" \

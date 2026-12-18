@@ -1,11 +1,13 @@
 package api
 
 import (
+	"context"
 	"crypto/sha256"
 	"crypto/subtle"
 	"errors"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/Resinat/Resin/internal/reservas"
@@ -21,7 +23,14 @@ type ScopedTokens struct {
 const (
 	scopeCentral = "central"
 	scopeDeploy  = "deploy"
+	scopeAdmin   = "admin" // só o token admin
 )
+
+type ctxAdmin struct{}
+
+// callerIsAdmin tells whether the request was authenticated with the admin token
+// (or admin auth is disabled).
+func callerIsAdmin(r *http.Request) bool { v, _ := r.Context().Value(ctxAdmin{}).(bool); return v }
 
 func tokenEq(got, want string) bool {
 	if want == "" {
@@ -36,7 +45,7 @@ func tokenEq(got, want string) bool {
 func (t ScopedTokens) scoped(scope string, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if t.Admin == "" { // admin auth intentionally disabled (see AuthMiddleware)
-			next.ServeHTTP(w, r)
+			next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), ctxAdmin{}, true)))
 			return
 		}
 		tok, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
@@ -45,8 +54,11 @@ func (t ScopedTokens) scoped(scope string, next http.Handler) http.Handler {
 			return
 		}
 		want := t.Central
-		if scope == scopeDeploy {
+		switch scope {
+		case scopeDeploy:
 			want = t.Deploy
+		case scopeAdmin:
+			want = "" // nunca casa: só o admin passa
 		}
 		// Evaluate both comparisons so timing does not reveal which matched.
 		isAdmin, isScope := tokenEq(tok, t.Admin), tokenEq(tok, want)
@@ -54,7 +66,7 @@ func (t ScopedTokens) scoped(scope string, next http.Handler) http.Handler {
 			WriteError(w, http.StatusForbidden, "FORBIDDEN", "token inválido ou sem escopo para esta rota")
 			return
 		}
-		next.ServeHTTP(w, r)
+		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), ctxAdmin{}, isAdmin)))
 	})
 }
 
@@ -132,6 +144,9 @@ func RegisterReservasRoutes(mux *http.ServeMux, m *reservas.Manager, tok ScopedT
 			WriteError(w, http.StatusBadRequest, "INVALID_ARGUMENT", err.Error())
 			return
 		}
+		if p.Origem == "" && callerIsAdmin(r) {
+			p.Origem = "manual"
+		}
 		res, err := m.Bloquear(p)
 		if err != nil {
 			writeReservasErr(w, err)
@@ -147,6 +162,27 @@ func RegisterReservasRoutes(mux *http.ServeMux, m *reservas.Manager, tok ScopedT
 		}
 		w.WriteHeader(http.StatusNoContent)
 	})
+
+	central("GET /api/v1/blacklist", func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		WriteJSON(w, http.StatusOK, m.Blacklist(q.Get("chave"), q.Get("motivo"), q.Get("tipo")))
+	})
+
+	sub.Handle("POST /api/v1/blacklist/{id}/liberar", tok.scoped(scopeAdmin, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		id, err := strconv.ParseInt(PathParam(r, "id"), 10, 64)
+		var body struct {
+			Motivo string `json:"motivo"`
+		}
+		if err != nil || DecodeBody(r, &body) != nil {
+			WriteError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "id numérico e corpo JSON {motivo} são obrigatórios")
+			return
+		}
+		if err := m.LiberarID(id, "admin", body.Motivo); err != nil {
+			writeReservasErr(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})))
 
 	central("GET /api/v1/tribunais", func(w http.ResponseWriter, _ *http.Request) {
 		WriteJSON(w, http.StatusOK, m.Status())
@@ -182,6 +218,7 @@ func RegisterReservasRoutes(mux *http.ServeMux, m *reservas.Manager, tok ScopedT
 	for _, p := range []string{
 		"POST /api/v1/reservas", "POST /api/v1/reservas/lote", "DELETE /api/v1/reservas/{chave}/{conta}",
 		"POST /api/v1/bloqueios", "DELETE /api/v1/bloqueios/{saida}/{chave}",
+		"GET /api/v1/blacklist", "POST /api/v1/blacklist/{id}/liberar",
 		"GET /api/v1/tribunais", "GET /api/v1/saidas", "GET /api/v1/tribunais/config", "PUT /api/v1/tribunais/config",
 	} {
 		mux.Handle(p, h)

@@ -3666,3 +3666,7 @@ a {
     transform: translateY(-20px) scale(0.92);
   }
 }
+
+.blacklist-row-danger td {
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
+}

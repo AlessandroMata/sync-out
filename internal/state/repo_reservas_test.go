@@ -16,22 +16,43 @@ func TestTribunaisBloqueiosUsoPersist(t *testing.T) {
 		t.Fatalf("got %q", y)
 	}
 
-	b := Bloqueio{NodeHash: "aa", Chave: "8.05:PJE", IP: "1.2.3.4", AteNs: 100, Motivo: "captcha"}
-	if err := repo.UpsertBloqueio(b); err != nil {
+	b := Bloqueio{NodeHash: "aa", Chave: "8.05:PJE", IP: "1.2.3.4", InicioNs: 50, AteNs: 100, Motivo: "captcha", Origem: "central"}
+	id, err := repo.InsertBloqueio(b)
+	if err != nil {
 		t.Fatal(err)
 	}
-	b.AteNs = 200
-	if err := repo.UpsertBloqueio(b); err != nil {
+	b.ID = id
+	if _, err := repo.InsertBloqueio(b); err == nil { // um só ativo por (node, chave)
+		t.Fatal("segundo bloqueio ativo deveria violar o índice único")
+	}
+	if err := repo.UpdateBloqueioAte(id, 200, "", "ev"); err != nil {
 		t.Fatal(err)
 	}
+	b.AteNs, b.Evidencia = 200, "ev"
 	if bs, err := repo.ListBloqueios(); err != nil || len(bs) != 1 || bs[0] != b {
 		t.Fatalf("got %v %v", bs, err)
 	}
-	if err := repo.DeleteBloqueio("aa", "8.05:PJE"); err != nil {
+	if err := repo.LiberarBloqueio(id, 150, "admin", "teste"); err != nil {
 		t.Fatal(err)
 	}
 	if bs, _ := repo.ListBloqueios(); len(bs) != 0 {
-		t.Fatalf("got %v", bs)
+		t.Fatalf("liberado não é ativo: %v", bs)
+	}
+	// histórico mantido: conta mesmo liberado, e permite novo bloqueio ativo
+	if n, _ := repo.CountBloqueiosDesde("1.2.3.4", "8.05:PJE", 0); n != 1 {
+		t.Fatalf("histórico perdido: %d", n)
+	}
+	if _, err := repo.InsertBloqueio(Bloqueio{NodeHash: "aa", Chave: "8.05:PJE", IP: "1.2.3.4", InicioNs: 300, AteNs: 400, Origem: "manual"}); err != nil {
+		t.Fatal(err)
+	}
+	if n, _ := repo.CountBloqueiosDesde("1.2.3.4", "8.05:PJE", 100); n != 1 {
+		t.Fatalf("since: %d", n)
+	}
+	if err := repo.PurgeBloqueios(151); err != nil { // poda liberados antes de 151
+		t.Fatal(err)
+	}
+	if n, _ := repo.CountBloqueiosDesde("1.2.3.4", "8.05:PJE", 0); n != 1 {
+		t.Fatalf("poda removeu o ativo ou não removeu o liberado: %d", n)
 	}
 
 	for i := 0; i < 3; i++ {
