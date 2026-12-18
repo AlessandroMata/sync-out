@@ -930,7 +930,7 @@ func TestNordPrivateKey_NotPersistedAndMigrationClears(t *testing.T) {
 	if err := repo.UpsertSubscription(sub); err != nil { // upsert must not touch the column
 		t.Fatal(err)
 	}
-	if _, err := repo.db.Exec(`UPDATE schema_migrations SET version = 15`); err != nil {
+	if _, err := repo.db.Exec(`UPDATE schema_migrations SET version = 17`); err != nil {
 		t.Fatal(err)
 	}
 	if err := MigrateStateDB(repo.db); err != nil {
