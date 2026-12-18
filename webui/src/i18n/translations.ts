@@ -606,7 +606,6 @@ Note: Once enabled, requests without authentication information are rejected ins
   "触发出口探测": "Trigger egress probe",
   "重连": "Reconnect",
   "连接数": "Connections",
-  "流量": "Traffic",
   "全部重连": "Reconnect all",
   "重连中...": "Reconnecting...",
   "重连完成：出口 IP={{ip}}": "Reconnected: egress IP={{ip}}",
