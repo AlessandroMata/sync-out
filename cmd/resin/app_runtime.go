@@ -429,6 +429,11 @@ func (a *resinApp) buildNetworkServers(engine *state.StateEngine) error {
 	)
 
 	proxyEvents := a.buildProxyEvents()
+	proxyEvents.OnRequest = func(e proxy.RequestLogEntry) {
+		if e.PlatformName == service.PublicaPlatformName && e.Account != "" && cpService.Reservas != nil {
+			cpService.Reservas.RegistrarConexao(e.Account)
+		}
+	}
 	outboundTransportCfg := proxy.OutboundTransportConfig{
 		MaxIdleConns:        a.envCfg.ProxyTransportMaxIdleConns,
 		MaxIdleConnsPerHost: a.envCfg.ProxyTransportMaxIdleConnsPerHost,

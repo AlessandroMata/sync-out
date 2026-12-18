@@ -3,6 +3,7 @@ package reservas
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log"
 	"math/rand/v2"
 	"net/url"
@@ -41,6 +42,10 @@ type Backend interface {
 type Store interface {
 	GetTribunaisConfig() (string, error)
 	SetTribunaisConfig(string) error
+	SetTribunaisConfigHist(yml string, h []state.Historico) error
+	ListHistorico(chave string, limite int) ([]state.Historico, error)
+	AddEstatisticas(deltas []state.EstatHora, retencaoAntes int64) error
+	ListEstatisticas(chave string, desde int64) ([]state.EstatHora, error)
 	ListBloqueios() ([]state.Bloqueio, error)
 	UpsertBloqueio(state.Bloqueio) error
 	DeleteBloqueio(nodeHash, chave string) error
@@ -138,6 +143,8 @@ type Manager struct {
 	bloq map[bkey]state.Bloqueio
 	uso  map[bkey]int
 	dia  string
+	emu  sync.Mutex // guards est (lock order: mu, then emu)
+	est  map[estKey]*estAcc
 }
 
 // New loads config, blocks and today's usage from the store.
@@ -148,7 +155,7 @@ func New(be Backend, st Store, opt Options) (*Manager, error) {
 	}
 	m := &Manager{be: be, st: st, opt: opt, now: time.Now, loc: loc,
 		cfg: Config{Padrao: DefaultLimites}, res: map[rkey]*reserva{},
-		bloq: map[bkey]state.Bloqueio{}, uso: map[bkey]int{}}
+		bloq: map[bkey]state.Bloqueio{}, uso: map[bkey]int{}, est: map[estKey]*estAcc{}}
 	if m.yml, err = st.GetTribunaisConfig(); err != nil {
 		return nil, err
 	}
@@ -173,14 +180,25 @@ func New(be Backend, st Store, opt Options) (*Manager, error) {
 	return m, nil
 }
 
-// Run sweeps expired reservations every 5 s until ctx is done.
+// Run sweeps expired reservations every 5 s and flushes the hourly
+// statistics every 60 s until ctx is done.
 func (m *Manager) Run(ctx context.Context) {
 	t := time.NewTicker(5 * time.Second)
 	defer t.Stop()
+	fl := time.NewTicker(60 * time.Second)
+	defer fl.Stop()
+	flush := func() {
+		if err := m.FlushEstatisticas(); err != nil {
+			log.Printf("reservas: flush estatisticas: %v", err)
+		}
+	}
 	for {
 		select {
 		case <-ctx.Done():
+			flush()
 			return
+		case <-fl.C:
+			flush()
 		case <-t.C:
 			m.mu.Lock()
 			m.limpar(m.now())
@@ -355,16 +373,32 @@ func rfc(t time.Time) *string {
 	return &s
 }
 
-// Reservar grants (or renews) a slot. Atomic under m.mu.
+// Reservar grants (or renews) a slot. Atomic under m.mu. Grants and 409
+// refusals feed the hourly statistics.
 func (m *Manager) Reservar(p Pedido) (*Reserva, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	res, err := m.reservar(p)
+	var e *Erro
+	switch {
+	case err == nil:
+		m.contar(p.Chave, func(a *estAcc) { a.reservas++ })
+	case errors.As(err, &e) && e.Status == 409:
+		m.contar(p.Chave, func(a *estAcc) { a.recusas[e.Codigo]++ })
+	}
+	return res, err
+}
+
+func (m *Manager) reservar(p Pedido) (*Reserva, error) {
 	now := m.now()
 	m.limpar(now)
 
 	ef, ok := m.efetivo(p.Chave)
 	if !ok {
 		return nil, erro(404, "chave_desconhecida", "chave não configurada: "+p.Chave)
+	}
+	if !ef.Ativo {
+		return nil, erro(409, "tribunal_inativo", "tribunal desativado: "+p.Chave)
 	}
 	if e := p.Recusado(); e != nil {
 		return nil, e
@@ -514,6 +548,7 @@ func (m *Manager) Bloquear(p BloqueioPedido) (*BloqueioResp, error) {
 		return nil, erro(500, "interno", err.Error())
 	}
 	m.bloq[bkey{n.Hash, p.Chave}] = b
+	m.contar(p.Chave, func(a *estAcc) { a.bloqueios++ })
 	return &BloqueioResp{Saida: n.Hash, Chave: p.Chave, IP: n.IP, Ate: ate.UTC().Format(time.RFC3339)}, nil
 }
 
@@ -552,10 +587,15 @@ func (m *Manager) AplicarConfig(src []byte, dryRun bool) (Diff, error) {
 	if dryRun {
 		return d, nil
 	}
-	if err := m.st.SetTribunaisConfig(string(src)); err != nil {
-		return Diff{}, erro(500, "interno", err.Error())
+	motivo := next.Motivo
+	if motivo == "" {
+		motivo = "deploy"
 	}
-	m.cfg, m.yml, d.Aplicado = next, string(src), true
+	rows := carimbar(historicoConfig(m.cfg, next), motivo, "sync-central", OrigemDeploy, m.now())
+	if err := m.efetivar(next, string(src), rows); err != nil {
+		return Diff{}, err
+	}
+	d.Aplicado = true
 	return d, nil
 }
 
@@ -584,6 +624,7 @@ type StatusReserva struct {
 }
 
 type StatusTribunal struct {
+	Ativo           bool     `json:"ativo"`
 	Chave           string   `json:"chave"`
 	Rotulo          string   `json:"rotulo"`
 	Hosts           []string `json:"hosts"`
@@ -613,7 +654,7 @@ func (m *Manager) Status() []StatusTribunal {
 	}
 	out := []StatusTribunal{}
 	for _, ef := range m.cfg.Efetivos() {
-		st := StatusTribunal{Chave: ef.Chave, Rotulo: ef.Rotulo, Hosts: ef.Hosts, Limites: ef.Limites, PrioridadeMax: ef.PrioridadeMax,
+		st := StatusTribunal{Ativo: ef.Ativo, Chave: ef.Chave, Rotulo: ef.Rotulo, Hosts: ef.Hosts, Limites: ef.Limites, PrioridadeMax: ef.PrioridadeMax,
 			TiposAceitos: append([]string{}, ef.TiposAceitos...),
 			UsoDiario:    []StatusUso{}, Bloqueios: []StatusBloqueio{}, Reservas: []StatusReserva{}}
 		for _, n := range nodes {

@@ -27,30 +27,35 @@ type Limites struct {
 
 // Saidas restricts which nodes a chave may use.
 type Saidas struct {
-	PrioridadeMax *int `yaml:"prioridade_max"`
+	PrioridadeMax *int `yaml:"prioridade_max,omitempty" json:"prioridade_max,omitempty"`
 }
 
 // Tribunal is one chave entry; omitted limits inherit from padrao.
+// Ativo omitted = true.
 type Tribunal struct {
-	Chave           string   `yaml:"chave"`
-	Rotulo          string   `yaml:"rotulo"`
-	Hosts           []string `yaml:"hosts"`
-	VagasPorIP      *int     `yaml:"vagas_por_ip"`
-	TetoDiarioPorIP *int     `yaml:"teto_diario_por_ip"`
-	DescansoMinutos *int     `yaml:"descanso_minutos"`
-	IntervaloS      *int     `yaml:"intervalo_s"`
-	Saidas          *Saidas  `yaml:"saidas"`
-	TiposAceitos    []string `yaml:"tipos_aceitos"`
+	Chave           string   `yaml:"chave" json:"chave"`
+	Rotulo          string   `yaml:"rotulo" json:"rotulo"`
+	Hosts           []string `yaml:"hosts,omitempty" json:"hosts"`
+	VagasPorIP      *int     `yaml:"vagas_por_ip,omitempty" json:"vagas_por_ip,omitempty"`
+	TetoDiarioPorIP *int     `yaml:"teto_diario_por_ip,omitempty" json:"teto_diario_por_ip,omitempty"`
+	DescansoMinutos *int     `yaml:"descanso_minutos,omitempty" json:"descanso_minutos,omitempty"`
+	IntervaloS      *int     `yaml:"intervalo_s,omitempty" json:"intervalo_s,omitempty"`
+	Saidas          *Saidas  `yaml:"saidas,omitempty" json:"saidas,omitempty"`
+	TiposAceitos    []string `yaml:"tipos_aceitos,omitempty" json:"tipos_aceitos"`
+	Ativo           *bool    `yaml:"ativo,omitempty" json:"ativo,omitempty"`
 }
 
-// Config is the YAML document.
+// Config is the YAML document. Motivo (optional) is the deploy reason recorded
+// in the history of the PUT that carries it.
 type Config struct {
 	Padrao    Limites    `yaml:"padrao"`
 	Tribunais []Tribunal `yaml:"tribunais"`
+	Motivo    string     `yaml:"motivo,omitempty"`
 }
 
 // Efetivo is a tribunal with inherited limits resolved.
 type Efetivo struct {
+	Ativo         bool
 	Chave         string
 	Rotulo        string
 	Hosts         []string
@@ -141,7 +146,7 @@ func (c Config) efetivo(t Tribunal) Efetivo {
 	if t.IntervaloS != nil {
 		l.IntervaloS = *t.IntervaloS
 	}
-	e := Efetivo{Chave: t.Chave, Rotulo: t.Rotulo, Hosts: t.Hosts, Limites: l, TiposAceitos: t.TiposAceitos}
+	e := Efetivo{Ativo: t.Ativo == nil || *t.Ativo, Chave: t.Chave, Rotulo: t.Rotulo, Hosts: t.Hosts, Limites: l, TiposAceitos: t.TiposAceitos}
 	if t.Saidas != nil {
 		e.PrioridadeMax = t.Saidas.PrioridadeMax
 	}

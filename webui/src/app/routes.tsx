@@ -4,6 +4,7 @@ import { LoginPage } from "../features/auth/LoginPage";
 import { DashboardPage } from "../features/dashboard/DashboardPage";
 import { EndpointsPage } from "../features/endpoints/EndpointsPage";
 import { FirewallPage } from "../features/firewall/FirewallPage";
+import { TribunaisPage } from "../features/tribunais/TribunaisPage";
 import { GeoIPPage } from "../features/geoip/GeoIPPage";
 import { NodesPage } from "../features/nodes/NodesPage";
 import { RequireAuth } from "../features/auth/RequireAuth";
@@ -39,6 +40,7 @@ export function AppRoutes() {
         <Route path="/nodes" element={<NodesRoute />} />
         <Route path="/endpoints" element={<EndpointsPage />} />
         <Route path="/firewall" element={<FirewallPage />} />
+        <Route path="/tribunais" element={<TribunaisPage />} />
         <Route path="/rules" element={<RulesPage />} />
         <Route path="/request-logs" element={<RequestLogsPage />} />
         <Route path="/resources" element={<GeoIPPage />} />

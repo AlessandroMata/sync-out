@@ -1,0 +1,22 @@
+.trib-toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.trib-toolbar .input { max-width: 260px; }
+.trib-check { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
+.trib-badges { display: flex; flex-wrap: wrap; gap: 4px; }
+.trib-row { cursor: pointer; }
+.trib-row:hover { background: rgba(37, 99, 235, 0.06); }
+.trib-sub { color: #6b7a90; font-size: 12px; }
+.trib-bloq { display: block; font-size: 12px; font-variant-numeric: tabular-nums; }
+.trib-bars { display: flex; align-items: flex-end; gap: 2px; height: 120px; margin-top: 10px; padding: 4px 0; border-bottom: 1px solid var(--border); }
+.trib-bar { flex: 1 1 0; min-width: 2px; display: flex; flex-direction: column-reverse; height: 100%; }
+.trib-bar-ok { background: #3b82f6; }
+.trib-bar-bad { background: #ef4444; }
+.trib-axis { display: flex; justify-content: space-between; font-size: 11px; color: #6b7a90; margin-top: 4px; }
+.trib-totals { display: flex; flex-wrap: wrap; gap: 16px; margin-top: 10px; font-size: 13px; }
+.trib-steps { display: flex; gap: 6px; margin-bottom: 8px; }
+.trib-step { flex: 1; height: 4px; border-radius: 2px; background: rgba(37, 72, 120, 0.15); }
+.trib-step-on { background: #2563eb; }
+.trib-confirm { margin-top: 12px; }
+.trib-yaml { width: 100%; min-height: 220px; font-family: ui-monospace, monospace; font-size: 12px; }
+.trib-dialog { width: min(600px, 100vw); }
+.trib-tabs { margin-top: 14px; }
+.trib-diff li { font-family: ui-monospace, monospace; font-size: 12px; }

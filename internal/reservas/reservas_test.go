@@ -58,6 +58,8 @@ type fakeStore struct {
 	yml  string
 	bloq map[string]state.Bloqueio
 	uso  map[string]int
+	hist []state.Historico
+	est  map[string]state.EstatHora
 }
 
 func newStore() *fakeStore {

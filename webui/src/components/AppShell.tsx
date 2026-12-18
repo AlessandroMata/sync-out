@@ -11,6 +11,7 @@ import {
   Regex,
   Rss,
   Server,
+  Scale,
   Settings,
 } from "lucide-react";
 import { NavLink, Outlet, useNavigate } from "react-router-dom";
@@ -36,6 +37,7 @@ const navItems: NavItem[] = [
   { label: "节点池", path: "/nodes", icon: Network },
   { label: "接入点", path: "/endpoints", icon: Cable },
   { label: "防火墙", path: "/firewall", icon: Shield },
+  { label: "法院", path: "/tribunais", icon: Scale },
   { label: "请求头规则", path: "/rules", icon: Regex },
   { label: "请求日志", path: "/request-logs", icon: Logs },
   { label: "资源", path: "/resources", icon: Database },

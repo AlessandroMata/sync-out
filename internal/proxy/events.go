@@ -104,6 +104,9 @@ func (NoOpEventEmitter) EmitRequestLog(RequestLogEntry)           {}
 type ConfigAwareEventEmitter struct {
 	Base              EventEmitter
 	RequestLogEnabled func() bool
+	// OnRequest sees every finished request log entry, even when the request
+	// log is disabled (used by the tribunais statistics).
+	OnRequest func(RequestLogEntry)
 
 	// Reverse proxy request-log detail controls (hot-reload friendly).
 	ReverseProxyLogDetailEnabled       func() bool
@@ -193,6 +196,9 @@ func (e ConfigAwareEventEmitter) EmitRequestFinished(ev RequestFinishedEvent) {
 }
 
 func (e ConfigAwareEventEmitter) EmitRequestLog(ev RequestLogEntry) {
+	if e.OnRequest != nil {
+		e.OnRequest(ev)
+	}
 	if e.RequestLogEnabled != nil && !e.RequestLogEnabled() {
 		return
 	}

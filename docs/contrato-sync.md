@@ -6,7 +6,7 @@ Rotas novas do gateway de saídas. Autenticação por `Authorization: Bearer <to
 |----------------------------|---------------------------------------------------------------|
 | `RESIN_ADMIN_TOKEN`        | tudo                                                          |
 | `SYNC_OUT_TOKEN_CENTRAL`   | `reservas`, `reservas/lote`, `bloqueios`, `GET tribunais`     |
-| `SYNC_OUT_TOKEN_DEPLOY`    | `GET`/`PUT tribunais/config`                                  |
+| `SYNC_OUT_TOKEN_DEPLOY`    | `GET`/`PUT tribunais/config`, `POST`/`PATCH`/`DELETE tribunais[/{chave}]`, `GET tribunais/{chave}/historico` e `/estatisticas` |
 
 Sem cabeçalho → `401`. Token errado ou de outro escopo → `403`. A comparação é em tempo constante.
 Token de escopo vazio (env não definida) nunca autentica.
@@ -44,6 +44,38 @@ tribunais:
 ```
 
 Validação: `chave` ~ `^\d\.\d\d:[A-Z_]+$`; `hosts` como `dominio.tld` ou `*.dominio.tld`; `vagas_por_ip >= 1`; demais números `>= 0`; chaves únicas; `tipos_aceitos` só com `vpn|datacenter|residencial|isp` (também no `dry_run`); campos desconhecidos são rejeitados.
+
+## Edição por chave, histórico e estatísticas
+
+A fonte de verdade dos limites é a tabela `tribunais_config` do SQLite local (`state.db`). O Sync central a popula via `PUT /tribunais/config`;
+o painel (tela **Tribunais**) edita por chave. Token admin ou deploy; o token central recebe `403`.
+
+| Rota | Corpo / query | Resposta |
+|------|---------------|----------|
+| `POST /api/v1/tribunais` | `{chave, rotulo?, hosts?, vagas_por_ip?, teto_diario_por_ip?, descanso_minutos?, intervalo_s?, tipos_aceitos?, ativo?, motivo, autor?}` | `201` com a chave criada; `409 chave_existente` |
+| `PATCH /api/v1/tribunais/{chave}` | campos parciais acima (sem `chave`) + `motivo`, `autor?`, `origem?` | `200` com a chave; `404 chave_desconhecida` |
+| `DELETE /api/v1/tribunais/{chave}?motivo=` | — | `204` |
+| `GET /api/v1/tribunais/{chave}/historico?limite=100` | `limite` 1–1000 | `{"items":[{id,chave,campo,antes,depois,motivo,autor,origem,quando}]}` (mais recente primeiro; `quando` = epoch s) |
+| `GET /api/v1/tribunais/{chave}/estatisticas?janela=24h\|7d` | — | série por hora (zeros incluídos) + `totais` |
+
+- A validação é a mesma do `PUT config` (`400 config_invalida`). `motivo` é obrigatório em POST/PATCH/DELETE (`400 motivo_obrigatorio`).
+- `ativo: false` recusa novas reservas da chave com `409 tribunal_inativo` (omitido = ativo). `GET /tribunais` passa a trazer `ativo`.
+- O PATCH/POST/DELETE regrava o YAML da config (comentários do YAML original se perdem); o `PUT config` guarda o YAML como enviado.
+- **Histórico** (`tribunais_historico`): uma linha por campo alterado (`rotulo`, `hosts`, `vagas_por_ip`, `teto_diario_por_ip`, `descanso_minutos`,
+  `intervalo_s`, `tipos_aceitos`, `ativo`, `prioridade_max`), mais `campo: "chave"` (`criada`/`removida`); `padrao` é a chave dos limites padrão.
+  Campo opcional ausente aparece como `""` (herda do padrão).
+
+  | Rota | `origem` | `autor` | `motivo` |
+  |------|----------|---------|----------|
+  | `PUT config` | `deploy` | `sync-central` | campo `motivo:` do YAML (opcional) ou `deploy` |
+  | `PATCH`/`POST`/`DELETE` | `manual` | `admin` ou `deploy` conforme o token (ou `autor` do corpo) | obrigatório |
+  | `PATCH` com `"origem":"regra"` | `regra` | idem | obrigatório; só com o token deploy (`403 origem_regra_so_deploy`) |
+
+  O YAML do `PUT config` aceita `motivo: "texto"` no nível raiz (ignorado pela lógica de limites).
+- **Estatísticas** (`tribunais_estatistica_hora`): por (chave, hora UTC) `reservas` concedidas (inclui renovações), `recusas` por código (`sem_vaga`,
+  `teto_diario`, `bloqueado`, `sem_vaga_na_saida`, `sem_saida_do_tipo`, `tribunal_inativo`), `bloqueios` criados e `conexoes` do proxy da plataforma
+  `publica` (conta → chave pela reserva ativa; conta sem reserva não conta). Acúmulo em memória, gravado a cada 60 s (e ao consultar/encerrar);
+  retenção de 30 dias. Resposta: `{"chave","janela","serie":[{"hora","reservas","recusas":{},"bloqueios","conexoes"}],"totais":{"reservas","recusas":{},"recusas_total","bloqueios","conexoes"}}`.
 
 ## OpenAPI 3
 

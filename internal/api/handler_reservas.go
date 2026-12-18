@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/Resinat/Resin/internal/reservas"
@@ -56,6 +57,16 @@ func (t ScopedTokens) scoped(scope string, next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// quem names the token of an already authenticated request: "admin" (or auth
+// disabled) or "deploy".
+func (t ScopedTokens) quem(r *http.Request) string {
+	tok, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	if t.Admin == "" || tokenEq(tok, t.Admin) {
+		return "admin"
+	}
+	return "deploy"
 }
 
 func writeReservasErr(w http.ResponseWriter, err error) {
@@ -178,11 +189,69 @@ func RegisterReservasRoutes(mux *http.ServeMux, m *reservas.Manager, tok ScopedT
 		WriteJSON(w, http.StatusOK, d)
 	})
 
+	deploy("POST /api/v1/tribunais", func(w http.ResponseWriter, r *http.Request) {
+		var p reservas.Patch
+		if err := DecodeBody(r, &p); err != nil {
+			WriteError(w, http.StatusBadRequest, "INVALID_ARGUMENT", err.Error())
+			return
+		}
+		t, err := m.Criar(p, tok.quem(r))
+		if err != nil {
+			writeReservasErr(w, err)
+			return
+		}
+		WriteJSON(w, http.StatusCreated, t)
+	})
+
+	deploy("PATCH /api/v1/tribunais/{chave}", func(w http.ResponseWriter, r *http.Request) {
+		var p reservas.Patch
+		if err := DecodeBody(r, &p); err != nil {
+			WriteError(w, http.StatusBadRequest, "INVALID_ARGUMENT", err.Error())
+			return
+		}
+		t, err := m.Atualizar(PathParam(r, "chave"), p, tok.quem(r))
+		if err != nil {
+			writeReservasErr(w, err)
+			return
+		}
+		WriteJSON(w, http.StatusOK, t)
+	})
+
+	deploy("DELETE /api/v1/tribunais/{chave}", func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		if err := m.Remover(PathParam(r, "chave"), q.Get("motivo"), q.Get("autor"), tok.quem(r)); err != nil {
+			writeReservasErr(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+
+	deploy("GET /api/v1/tribunais/{chave}/historico", func(w http.ResponseWriter, r *http.Request) {
+		limite, _ := strconv.Atoi(r.URL.Query().Get("limite"))
+		items, err := m.Historico(PathParam(r, "chave"), limite)
+		if err != nil {
+			writeReservasErr(w, err)
+			return
+		}
+		WriteJSON(w, http.StatusOK, map[string]any{"items": items})
+	})
+
+	deploy("GET /api/v1/tribunais/{chave}/estatisticas", func(w http.ResponseWriter, r *http.Request) {
+		e, err := m.Estatisticas(PathParam(r, "chave"), r.URL.Query().Get("janela"))
+		if err != nil {
+			writeReservasErr(w, err)
+			return
+		}
+		WriteJSON(w, http.StatusOK, e)
+	})
+
 	h := RequestBodyLimitMiddleware(maxBody, sub)
 	for _, p := range []string{
 		"POST /api/v1/reservas", "POST /api/v1/reservas/lote", "DELETE /api/v1/reservas/{chave}/{conta}",
 		"POST /api/v1/bloqueios", "DELETE /api/v1/bloqueios/{saida}/{chave}",
 		"GET /api/v1/tribunais", "GET /api/v1/saidas", "GET /api/v1/tribunais/config", "PUT /api/v1/tribunais/config",
+		"POST /api/v1/tribunais", "PATCH /api/v1/tribunais/{chave}", "DELETE /api/v1/tribunais/{chave}",
+		"GET /api/v1/tribunais/{chave}/historico", "GET /api/v1/tribunais/{chave}/estatisticas",
 	} {
 		mux.Handle(p, h)
 	}
