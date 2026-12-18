@@ -541,6 +541,20 @@ func (m *Manager) Liberar(chave, conta string) {
 	m.religar(conta)
 }
 
+// ChavePonte é a chave técnica da fixação de ponte: não é tribunal, nunca dispara
+// rotação automática e fica fora das contagens de tribunais.
+const (
+	ChavePonte  = "0.00:PONTE"
+	RotuloPonte = "fixação de ponte"
+)
+
+func rotuloDe(chave, rotulo string) string {
+	if chave == ChavePonte {
+		return RotuloPonte
+	}
+	return rotulo
+}
+
 // BloqueioPedido is the POST /bloqueios body. Saida é "<lista>/<tag>", hash ou
 // o IP de egress atual; o fim vem de Minutos ou de Ate (RFC3339), não de ambos.
 type BloqueioPedido struct {
@@ -744,12 +758,14 @@ func (m *Manager) Blacklist(chave, motivo, tipo string) BlacklistResp {
 	resp := BlacklistResp{Items: []BlacklistItem{}, Resumo: BlacklistResumo{ChavesSemSaida: []string{}}}
 	ips, chaves := map[string]bool{}, map[string]bool{}
 	for _, b := range bs {
-		if b.IP != "" {
-			ips[b.IP] = true
-		} else {
-			ips[b.NodeHash] = true
+		if b.Chave != ChavePonte {
+			chaves[b.Chave] = true
+			if b.IP != "" {
+				ips[b.IP] = true
+			} else {
+				ips[b.NodeHash] = true
+			}
 		}
-		chaves[b.Chave] = true
 		n := byHash[b.NodeHash]
 		if (chave != "" && b.Chave != chave) || (motivo != "" && b.Motivo != motivo) || (tipo != "" && n.Tipo != tipo) {
 			continue
@@ -758,6 +774,7 @@ func (m *Manager) Blacklist(chave, motivo, tipo string) BlacklistResp {
 		if ef, ok := m.efetivo(b.Chave); ok {
 			rotulo = ef.Rotulo
 		}
+		rotulo = rotuloDe(b.Chave, rotulo)
 		vezes := 1
 		if b.IP != "" {
 			if c, err := m.st.CountBloqueiosDesde(b.IP, b.Chave, desde); err != nil {
@@ -777,6 +794,9 @@ func (m *Manager) Blacklist(chave, motivo, tipo string) BlacklistResp {
 	}
 	resp.Resumo.IPsBarrados, resp.Resumo.Tribunais = len(ips), len(chaves)
 	for _, ef := range m.cfg.Efetivos() {
+		if ef.Chave == ChavePonte {
+			continue
+		}
 		elegiveis, barradas := 0, 0
 		for _, n := range nodes {
 			if !n.Healthy || !ef.aceita(n.Tipo) || (ef.PrioridadeMax != nil && n.Priority > *ef.PrioridadeMax) {
@@ -858,6 +878,7 @@ type StatusTribunal struct {
 	Ativo           bool     `json:"ativo"`
 	Chave           string   `json:"chave"`
 	Rotulo          string   `json:"rotulo"`
+	Tecnica         bool     `json:"tecnica,omitempty"` // fixação de ponte, não é tribunal
 	Hosts           []string `json:"hosts"`
 	Limites         Limites  `json:"limites"`
 	PrioridadeMax   *int     `json:"prioridade_max,omitempty"`
@@ -885,7 +906,7 @@ func (m *Manager) Status() []StatusTribunal {
 	}
 	out := []StatusTribunal{}
 	for _, ef := range m.cfg.Efetivos() {
-		st := StatusTribunal{Ativo: ef.Ativo, Chave: ef.Chave, Rotulo: ef.Rotulo, Hosts: ef.Hosts, Limites: ef.Limites, PrioridadeMax: ef.PrioridadeMax,
+		st := StatusTribunal{Ativo: ef.Ativo, Chave: ef.Chave, Rotulo: rotuloDe(ef.Chave, ef.Rotulo), Tecnica: ef.Chave == ChavePonte, Hosts: ef.Hosts, Limites: ef.Limites, PrioridadeMax: ef.PrioridadeMax,
 			TiposAceitos: append([]string{}, ef.TiposAceitos...),
 			UsoDiario:    []StatusUso{}, Bloqueios: []StatusBloqueio{}, Reservas: []StatusReserva{}}
 		for _, n := range nodes {

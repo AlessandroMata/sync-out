@@ -50,18 +50,25 @@ type TrocaResp struct {
 
 // EventoResp is an event as exposed by GET /eventos and the webhook.
 type EventoResp struct {
-	ID       int64  `json:"id"`
-	Tipo     string `json:"tipo"`
-	Saida    string `json:"saida"`
-	Chave    string `json:"chave"`
-	Motivo   string `json:"motivo"`
-	IPAntigo string `json:"ip_antigo"`
-	IPNovo   string `json:"ip_novo"`
-	Quando   string `json:"quando"`
+	ID         int64  `json:"id"`
+	Tipo       string `json:"tipo"`
+	Saida      string `json:"saida"` // "<lista>/<tag>"
+	SaidaTag   string `json:"saida_tag"`
+	Chave      string `json:"chave"`
+	Motivo     string `json:"motivo"`
+	IPAntigo   string `json:"ip_antigo"`
+	IPNovo     string `json:"ip_novo"`
+	HashAntigo string `json:"hash_antigo"`
+	HashNovo   string `json:"hash_novo"`
+	Quando     string `json:"quando"`
 }
 
 func eventoResp(e state.Evento) EventoResp {
-	return EventoResp{e.ID, e.Tipo, e.Saida, e.Chave, e.Motivo, e.IPAntigo, e.IPNovo,
+	tag := e.Saida
+	if i := strings.LastIndex(tag, "/"); i >= 0 {
+		tag = tag[i+1:]
+	}
+	return EventoResp{e.ID, e.Tipo, e.Saida, tag, e.Chave, e.Motivo, e.IPAntigo, e.IPNovo, e.HashAntigo, e.HashNovo,
 		time.Unix(0, e.QuandoNs).UTC().Format(time.RFC3339)}
 }
 
@@ -182,10 +189,10 @@ func (m *Manager) TrocarIP(saida string) (*TrocaResp, error) {
 // trocarLocked runs one swap. Caller holds trocaMu and not mu.
 func (m *Manager) trocarLocked(n NodeInfo, motivo, chave string) (*TrocaResp, error) {
 	m.marcarRotacao(n.Tag, m.now())
-	m.registrar(state.Evento{Tipo: EvRotacaoIniciada, Saida: n.Tag, Chave: chave, Motivo: motivo, IPAntigo: n.IP})
+	m.registrar(state.Evento{Tipo: EvRotacaoIniciada, Saida: n.Tag, Chave: chave, Motivo: motivo, IPAntigo: n.IP, HashAntigo: n.Hash})
 	t, err := m.be.TrocarIP(n.Hash)
 	if err != nil {
-		m.registrar(state.Evento{Tipo: EvRotacaoFalhou, Saida: n.Tag, Chave: chave, Motivo: err.Error(), IPAntigo: n.IP})
+		m.registrar(state.Evento{Tipo: EvRotacaoFalhou, Saida: n.Tag, Chave: chave, Motivo: err.Error(), IPAntigo: n.IP, HashAntigo: n.Hash})
 		return nil, erro(502, "troca_falhou", err.Error())
 	}
 	m.mu.Lock()
@@ -196,7 +203,7 @@ func (m *Manager) trocarLocked(n NodeInfo, motivo, chave string) (*TrocaResp, er
 		}
 	}
 	m.mu.Unlock()
-	m.registrar(state.Evento{Tipo: EvRotacaoConcluida, Saida: n.Tag, Chave: chave, Motivo: motivo, IPAntigo: t.IPAntigo, IPNovo: t.IPNovo})
+	m.registrar(state.Evento{Tipo: EvRotacaoConcluida, Saida: n.Tag, Chave: chave, Motivo: motivo, IPAntigo: t.IPAntigo, IPNovo: t.IPNovo, HashAntigo: t.HashAntigo, HashNovo: t.HashNovo})
 	return &TrocaResp{Saida: n.Tag, IPAntigo: t.IPAntigo, IPNovo: t.IPNovo,
 		ServidorAntigo: t.ServidorAntigo, ServidorNovo: t.ServidorNovo}, nil
 }
@@ -250,7 +257,7 @@ func (m *Manager) Bloquear(p BloqueioPedido) (*BloqueioResp, error) {
 // of chave is blocked, within the caps; above them it records tribunal_parado.
 // "Blocked longest" is approximated by the earliest block expiry.
 func (m *Manager) verificarParada(chave string) {
-	if !m.opt.RotacaoAuto {
+	if !m.opt.RotacaoAuto || chave == ChavePonte {
 		return
 	}
 	m.mu.Lock()
@@ -279,9 +286,15 @@ func (m *Manager) verificarParada(chave string) {
 		m.mu.Unlock()
 		return
 	}
-	sort.Slice(cands, func(i, j int) bool {
-		return m.bloq[bkey{cands[i].Hash, chave}].AteNs < m.bloq[bkey{cands[j].Hash, chave}].AteNs
-	})
+	// bloqueada há mais tempo = menor inicio (fallback: ate, quando inicio vazio)
+	desde := func(h string) int64 {
+		b := m.bloq[bkey{h, chave}]
+		if b.InicioNs > 0 {
+			return b.InicioNs
+		}
+		return b.AteNs
+	}
+	sort.Slice(cands, func(i, j int) bool { return desde(cands[i].Hash) < desde(cands[j].Hash) })
 	m.mu.Unlock()
 
 	if !m.trocaMu.TryLock() { // uma troca por vez

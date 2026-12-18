@@ -2,20 +2,22 @@ package state
 
 // Evento is one row of the rotation/stall event log.
 type Evento struct {
-	ID       int64  `json:"id"`
-	Tipo     string `json:"tipo"`
-	Saida    string `json:"saida"`
-	Chave    string `json:"chave"`
-	Motivo   string `json:"motivo"`
-	IPAntigo string `json:"ip_antigo"`
-	IPNovo   string `json:"ip_novo"`
-	QuandoNs int64  `json:"-"`
+	ID         int64  `json:"id"`
+	Tipo       string `json:"tipo"`
+	Saida      string `json:"saida"`
+	Chave      string `json:"chave"`
+	Motivo     string `json:"motivo"`
+	IPAntigo   string `json:"ip_antigo"`
+	IPNovo     string `json:"ip_novo"`
+	HashAntigo string `json:"hash_antigo"`
+	HashNovo   string `json:"hash_novo"`
+	QuandoNs   int64  `json:"-"`
 }
 
 // InsertEvento appends an event and returns its id.
 func (r *StateRepo) InsertEvento(e Evento) (int64, error) {
-	res, err := r.db.Exec(`INSERT INTO eventos (tipo, saida, chave, motivo, ip_antigo, ip_novo, quando_ns)
-		VALUES (?, ?, ?, ?, ?, ?, ?)`, e.Tipo, e.Saida, e.Chave, e.Motivo, e.IPAntigo, e.IPNovo, e.QuandoNs)
+	res, err := r.db.Exec(`INSERT INTO eventos (tipo, saida, chave, motivo, ip_antigo, ip_novo, hash_antigo, hash_novo, quando_ns)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, e.Tipo, e.Saida, e.Chave, e.Motivo, e.IPAntigo, e.IPNovo, e.HashAntigo, e.HashNovo, e.QuandoNs)
 	if err != nil {
 		return 0, err
 	}
@@ -25,7 +27,7 @@ func (r *StateRepo) InsertEvento(e Evento) (int64, error) {
 // ListEventos returns events with id > desde (ascending), optionally filtered
 // by tipo and by quando >= aposNs.
 func (r *StateRepo) ListEventos(desde int64, limite int, tipo string, aposNs int64) ([]Evento, error) {
-	rows, err := r.db.Query(`SELECT id, tipo, saida, chave, motivo, ip_antigo, ip_novo, quando_ns FROM eventos
+	rows, err := r.db.Query(`SELECT id, tipo, saida, chave, motivo, ip_antigo, ip_novo, hash_antigo, hash_novo, quando_ns FROM eventos
 		WHERE id > ? AND (? = '' OR tipo = ?) AND quando_ns >= ? ORDER BY id LIMIT ?`,
 		desde, tipo, tipo, aposNs, limite)
 	if err != nil {
@@ -35,7 +37,7 @@ func (r *StateRepo) ListEventos(desde int64, limite int, tipo string, aposNs int
 	out := []Evento{}
 	for rows.Next() {
 		var e Evento
-		if err := rows.Scan(&e.ID, &e.Tipo, &e.Saida, &e.Chave, &e.Motivo, &e.IPAntigo, &e.IPNovo, &e.QuandoNs); err != nil {
+		if err := rows.Scan(&e.ID, &e.Tipo, &e.Saida, &e.Chave, &e.Motivo, &e.IPAntigo, &e.IPNovo, &e.HashAntigo, &e.HashNovo, &e.QuandoNs); err != nil {
 			return nil, err
 		}
 		out = append(out, e)

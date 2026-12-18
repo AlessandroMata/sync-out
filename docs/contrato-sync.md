@@ -412,7 +412,7 @@ numa transação SQLite). `GET /saidas` devolve o hash novo no campo `hash`; o c
 
 Ao registrar `POST /bloqueios`: se **todas** as saídas `tipo=vpn` elegíveis para a chave (saudáveis, tipo aceito,
 `prioridade_max`) estão bloqueadas nela, troca o IP de **uma** saída `nordvpn` (a de bloqueio mais antigo, aproximado
-pelo menor `ate`). Nunca troca saída que não seja `nordvpn`. Uma troca por vez (mutex; se há troca em curso a
+pelo menor `inicio` do bloqueio; sem `inicio`, pelo menor `ate`). Nunca troca saída que não seja `nordvpn`. Uma troca por vez (mutex; se há troca em curso a
 verificação é ignorada). Depois de medir o IP novo e ele ser diferente do antigo, o bloqueio da saída trocada
 **naquela chave** é removido (os de outras chaves migram para o hash novo).
 
@@ -430,13 +430,19 @@ total. Os tetos contam toda `rotacao_iniciada` (manual ou automática) e sobrevi
 
 ### `GET /api/v1/eventos?desde=<id>&limite=<n>[&tipo=<tipo>]` (token central ou admin)
 
-Eventos com `id > desde`, em ordem crescente (`limite` padrão 100, máx. 1000).
+Eventos com `id > desde` (exclusivo), em ordem crescente de `id` (`limite` padrão 100, máx. 1000).
 
 ```json
-{"items":[{"id":7,"tipo":"rotacao_concluida","saida":"lista/br12","chave":"8.26:ESAJ","motivo":"tribunal_sem_saida_vpn",
-           "ip_antigo":"1.2.3.4","ip_novo":"5.6.7.8","quando":"2026-12-18T15:00:00Z"}]}
+{"items":[{"id":7,"tipo":"rotacao_concluida","saida":"lista/br12","saida_tag":"br12","chave":"8.26:ESAJ",
+           "motivo":"tribunal_sem_saida_vpn","ip_antigo":"1.2.3.4","ip_novo":"5.6.7.8",
+           "hash_antigo":"ab12…","hash_novo":"cd34…","quando":"2026-12-18T15:00:00Z"}]}
 ```
 
 Tipos: `rotacao_iniciada` (gravado **antes** de trocar), `rotacao_concluida`, `rotacao_falhou` (`motivo` = erro; o node
-antigo segue no ar), `tribunal_parado` (`saida` vazia). `motivo` da troca: `manual` ou `tribunal_sem_saida_vpn`.
-O webhook recebe o mesmo objeto de cada item. Tabela `eventos` (migração 000020).
+antigo segue no ar), `tribunal_parado` (`saida` vazia). `saida` = `<lista>/<tag>`, `saida_tag` = só a tag; `hash_*` = hash do node antes/depois da troca (vazios em `tribunal_parado`; `hash_novo` vazio em `rotacao_iniciada`/`rotacao_falhou`). `motivo` da troca: `manual` ou `tribunal_sem_saida_vpn`.
+O webhook recebe o mesmo objeto de cada item. Tabela `eventos` (migração 000019).
+
+## Chave técnica `0.00:PONTE`
+Fixação de ponte, não é tribunal: o painel a mostra como "fixação de ponte" (`rotulo`; `tecnica: true` em `GET /tribunais`
+e nas estatísticas), ela fica fora de `resumo.tribunais`, `resumo.ips_barrados` e `resumo.chaves_sem_saida` da blacklist
+e **nunca** dispara a rotação automática nem `tribunal_parado`.

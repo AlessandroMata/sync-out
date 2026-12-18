@@ -410,3 +410,72 @@ func TestEventosEAcaoViaHTTP(t *testing.T) {
 		t.Fatalf("eventos tipo: %s", w.Body)
 	}
 }
+
+func TestEventosContratoSync(t *testing.T) {
+	e := setupOpt(t, optRot(), cfgYAML, nord("n1"))
+	if _, err := e.m.TrocarIP("lista/n1"); err != nil {
+		t.Fatal(err)
+	}
+	evs, err := e.m.Eventos(0, 10, "")
+	if err != nil || len(evs) != 2 {
+		t.Fatalf("eventos: %v %v", evs, err)
+	}
+	if evs[0].ID >= evs[1].ID {
+		t.Fatalf("ids não crescem: %d %d", evs[0].ID, evs[1].ID)
+	}
+	c := evs[1]
+	if c.Tipo != reservas.EvRotacaoConcluida || c.Saida != "lista/n1" || c.SaidaTag != "n1" ||
+		c.HashAntigo != "n1" || c.HashNovo != "n1b" || c.IPAntigo == "" || c.IPNovo == "" || c.Motivo != "manual" || c.Quando == "" {
+		t.Fatalf("evento incompleto: %+v", c)
+	}
+	// desde é exclusivo: id > desde
+	rest, _ := e.m.Eventos(evs[0].ID, 10, "")
+	if len(rest) != 1 || rest[0].ID != evs[1].ID {
+		t.Fatalf("desde deveria ser exclusivo: %+v", rest)
+	}
+	if none, _ := e.m.Eventos(evs[1].ID, 10, ""); len(none) != 0 {
+		t.Fatalf("esperava vazio: %+v", none)
+	}
+}
+
+func TestPonteNaoRotacionaNemContaComoTribunal(t *testing.T) {
+	e := setupOpt(t, optRot(), cfgYAML+`  - {chave: "0.00:PONTE", rotulo: "ponte-x", hosts: ["ponte.local"]}
+`, nord("n1"), nord("n2"))
+	bloq(t, e, "lista/n1", reservas.ChavePonte)
+	bloq(t, e, "lista/n2", reservas.ChavePonte) // todas as saídas barradas
+	if tipos := e.st.tipos(); len(tipos) != 0 {
+		t.Fatalf("ponte não pode disparar rotação nem tribunal_parado: %v", tipos)
+	}
+	r := e.m.Blacklist("", "", "")
+	if r.Resumo.Tribunais != 0 || r.Resumo.IPsBarrados != 0 || len(r.Resumo.ChavesSemSaida) != 0 {
+		t.Fatalf("resumo conta ponte: %+v", r.Resumo)
+	}
+	if len(r.Items) != 2 || r.Items[0].Rotulo != reservas.RotuloPonte {
+		t.Fatalf("itens: %+v", r.Items)
+	}
+	bloq(t, e, "lista/n1", chaveESAJ)
+	r = e.m.Blacklist("", "", "")
+	if r.Resumo.Tribunais != 1 || r.Resumo.IPsBarrados != 1 {
+		t.Fatalf("resumo com tribunal real: %+v", r.Resumo)
+	}
+	for _, s := range e.m.Status() {
+		if s.Chave == reservas.ChavePonte && (s.Rotulo != reservas.RotuloPonte || !s.Tecnica) {
+			t.Fatalf("status ponte: %+v", s)
+		}
+	}
+}
+
+func TestRotacaoEscolheBloqueadaHaMaisTempoPorInicio(t *testing.T) {
+	e := setupOpt(t, optRot(), cfgYAML, nord("n1"), nord("n2"))
+	if _, err := e.m.Bloquear(reservas.BloqueioPedido{Saida: "lista/n1", Chave: chaveESAJ, Minutos: 60}); err != nil {
+		t.Fatal(err)
+	}
+	e.ck.advance(time.Minute)
+	// n2 bloqueada depois, mas vence antes (menor ate): por "ate" seria a escolhida
+	if _, err := e.m.Bloquear(reservas.BloqueioPedido{Saida: "lista/n2", Chave: chaveESAJ, Minutos: 5}); err != nil {
+		t.Fatal(err)
+	}
+	if e.st.ativo("n1b", chaveESAJ) || !e.st.ativo("n2", chaveESAJ) {
+		t.Fatalf("deveria trocar n1 (bloqueada há mais tempo): %v", e.st.tipos())
+	}
+}
