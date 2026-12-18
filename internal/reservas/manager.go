@@ -1,0 +1,624 @@
+package reservas
+
+import (
+	"context"
+	"log"
+	"math/rand/v2"
+	"net/url"
+	"os"
+	"sort"
+	"sync"
+	"time"
+
+	"github.com/Resinat/Resin/internal/state"
+	"gopkg.in/yaml.v3"
+)
+
+// NodeInfo is a node as seen by the reservation engine.
+type NodeInfo struct {
+	Hash     string
+	Tag      string
+	IP       string
+	Healthy  bool // outbound ready, circuit closed, egress IP known, enabled
+	Priority int
+	Weight   int
+}
+
+// Backend is the node pool / router side.
+type Backend interface {
+	Nodes() []NodeInfo
+	// SetLease forces the sticky lease of the "publica" platform for conta.
+	SetLease(conta, nodeHash, ip string, expira time.Time) error
+	DelLease(conta string)
+}
+
+// Store is the persistence side (satisfied by *state.StateEngine).
+type Store interface {
+	GetTribunaisConfig() (string, error)
+	SetTribunaisConfig(string) error
+	ListBloqueios() ([]state.Bloqueio, error)
+	UpsertBloqueio(state.Bloqueio) error
+	DeleteBloqueio(nodeHash, chave string) error
+	ListUsoDiario(dia string) ([]state.UsoDiario, error)
+	IncUsoDiario(dia, nodeHash, chave string) error
+}
+
+// Options are the response-only settings.
+type Options struct {
+	ProxyURL string // SYNC_OUT_PROXY_URL_INTERNO
+	Maquina  string // SYNC_OUT_MAQUINA
+}
+
+// OptionsFromEnv reads SYNC_OUT_PROXY_URL_INTERNO / SYNC_OUT_MAQUINA.
+func OptionsFromEnv() Options {
+	o := Options{ProxyURL: os.Getenv("SYNC_OUT_PROXY_URL_INTERNO"), Maquina: os.Getenv("SYNC_OUT_MAQUINA")}
+	if o.ProxyURL == "" {
+		o.ProxyURL = "http://sync-out:2260"
+	}
+	if o.Maquina == "" {
+		o.Maquina, _ = os.Hostname()
+	}
+	return o
+}
+
+// Erro is a business/validation error with its HTTP status.
+type Erro struct {
+	Status        int     `json:"-"`
+	Codigo        string  `json:"codigo"`
+	Mensagem      string  `json:"mensagem,omitempty"`
+	ProximaVagaEm *string `json:"proxima_vaga_em,omitempty"`
+}
+
+func (e *Erro) Error() string { return e.Codigo + ": " + e.Mensagem }
+
+func erro(status int, cod, msg string) *Erro {
+	return &Erro{Status: status, Codigo: cod, Mensagem: msg}
+}
+
+// Pedido is a reservation request.
+type Pedido struct {
+	Chave       string `json:"chave"`
+	Conta       string `json:"conta"`
+	TTLSegundos int    `json:"ttl_segundos"`
+	MesmaSaida  bool   `json:"mesma_saida"`
+}
+
+// Reserva is the 201 body.
+type Reserva struct {
+	Chave      string `json:"chave"`
+	Conta      string `json:"conta"`
+	Saida      string `json:"saida"`
+	SaidaTag   string `json:"saida_tag"`
+	IP         string `json:"ip"`
+	ExpiraEm   string `json:"expira_em"`
+	ProxyURL   string `json:"proxy_url"`
+	Maquina    string `json:"maquina"`
+	VagasPorIP int    `json:"vagas_por_ip"`
+	IntervaloS int    `json:"intervalo_s"`
+}
+
+type rkey struct{ chave, conta string }
+type bkey struct{ node, chave string }
+
+type reserva struct {
+	chave, conta, node, tag, ip string
+	expira                      time.Time
+}
+
+// Manager holds reservations (memory), blocks and daily usage (persisted).
+type Manager struct {
+	mu   sync.Mutex
+	be   Backend
+	st   Store
+	opt  Options
+	now  func() time.Time
+	loc  *time.Location
+	cfg  Config
+	yml  string
+	res  map[rkey]*reserva
+	bloq map[bkey]state.Bloqueio
+	uso  map[bkey]int
+	dia  string
+}
+
+// New loads config, blocks and today's usage from the store.
+func New(be Backend, st Store, opt Options) (*Manager, error) {
+	loc, err := time.LoadLocation("America/Sao_Paulo")
+	if err != nil {
+		loc = time.FixedZone("-03", -3*3600) // Brazil has no DST since 2019
+	}
+	m := &Manager{be: be, st: st, opt: opt, now: time.Now, loc: loc,
+		cfg: Config{Padrao: DefaultLimites}, res: map[rkey]*reserva{},
+		bloq: map[bkey]state.Bloqueio{}, uso: map[bkey]int{}}
+	if m.yml, err = st.GetTribunaisConfig(); err != nil {
+		return nil, err
+	}
+	if m.cfg, err = ParseConfig([]byte(m.yml)); err != nil {
+		return nil, err
+	}
+	bs, err := st.ListBloqueios()
+	if err != nil {
+		return nil, err
+	}
+	for _, b := range bs {
+		m.bloq[bkey{b.NodeHash, b.Chave}] = b
+	}
+	m.dia = m.hoje(m.now())
+	us, err := st.ListUsoDiario(m.dia)
+	if err != nil {
+		return nil, err
+	}
+	for _, u := range us {
+		m.uso[bkey{u.NodeHash, u.Chave}] = u.N
+	}
+	return m, nil
+}
+
+// Run sweeps expired reservations every 5 s until ctx is done.
+func (m *Manager) Run(ctx context.Context) {
+	t := time.NewTicker(5 * time.Second)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			m.mu.Lock()
+			m.limpar(m.now())
+			m.mu.Unlock()
+		}
+	}
+}
+
+func (m *Manager) hoje(now time.Time) string { return now.In(m.loc).Format("2006-01-02") }
+
+func (m *Manager) meiaNoite(now time.Time) time.Time {
+	n := now.In(m.loc)
+	return time.Date(n.Year(), n.Month(), n.Day()+1, 0, 0, 0, 0, m.loc)
+}
+
+// limpar drops expired reservations/blocks and rolls the day over. Caller holds mu.
+func (m *Manager) limpar(now time.Time) {
+	if d := m.hoje(now); d != m.dia {
+		m.dia, m.uso = d, map[bkey]int{}
+	}
+	contas := map[string]bool{}
+	for k, r := range m.res {
+		if !r.expira.After(now) {
+			delete(m.res, k)
+			contas[r.conta] = true
+		}
+	}
+	for c := range contas {
+		m.religar(c)
+	}
+	for k, b := range m.bloq {
+		if b.AteNs <= now.UnixNano() {
+			delete(m.bloq, k)
+			if err := m.st.DeleteBloqueio(b.NodeHash, b.Chave); err != nil {
+				log.Printf("reservas: prune bloqueio: %v", err)
+			}
+		}
+	}
+}
+
+// religar points the account lease at its latest remaining reservation, or
+// removes it when none is left. Caller holds mu.
+func (m *Manager) religar(conta string) {
+	var last *reserva
+	for _, r := range m.res {
+		if r.conta == conta && (last == nil || r.expira.After(last.expira)) {
+			last = r
+		}
+	}
+	if last == nil {
+		m.be.DelLease(conta)
+		return
+	}
+	if err := m.be.SetLease(conta, last.node, last.ip, last.expira); err != nil {
+		log.Printf("reservas: religar lease %s: %v", conta, err)
+	}
+}
+
+func (m *Manager) efetivo(chave string) (Efetivo, bool) {
+	for _, t := range m.cfg.Tribunais {
+		if t.Chave == chave {
+			return m.cfg.efetivo(t), true
+		}
+	}
+	return Efetivo{}, false
+}
+
+func (m *Manager) bloqueado(node, chave string, now time.Time) (time.Time, bool) {
+	b, ok := m.bloq[bkey{node, chave}]
+	if !ok || b.AteNs <= now.UnixNano() {
+		return time.Time{}, false
+	}
+	return time.Unix(0, b.AteNs), true
+}
+
+// ocupacao counts active reservations per node for a chave, and the soonest expiry.
+func (m *Manager) ocupacao(chave string) (map[string]int, map[string]time.Time) {
+	occ, soon := map[string]int{}, map[string]time.Time{}
+	for _, r := range m.res {
+		if r.chave != chave {
+			continue
+		}
+		occ[r.node]++
+		if s, ok := soon[r.node]; !ok || r.expira.Before(s) {
+			soon[r.node] = r.expira
+		}
+	}
+	return occ, soon
+}
+
+type motivo struct {
+	cod    string
+	quando time.Time
+}
+
+// avaliar says whether n has a free slot for ef, or why not.
+func (m *Manager) avaliar(ef Efetivo, n NodeInfo, occ map[string]int, soon map[string]time.Time, now time.Time) (bool, motivo) {
+	if ate, ok := m.bloqueado(n.Hash, ef.Chave, now); ok {
+		return false, motivo{"bloqueado", ate}
+	}
+	if t := ef.Limites.TetoDiarioPorIP; t > 0 && m.uso[bkey{n.Hash, ef.Chave}] >= t {
+		return false, motivo{"teto_diario", m.meiaNoite(now)}
+	}
+	if occ[n.Hash] >= ef.Limites.VagasPorIP {
+		return false, motivo{"sem_vaga", soon[n.Hash]}
+	}
+	return true, motivo{}
+}
+
+// escolher picks among free nodes: lowest priority; equal weights → least
+// occupied (random tie-break); uneven weights → weighted draw.
+func escolher(livres []NodeInfo, occ map[string]int) NodeInfo {
+	minP := livres[0].Priority
+	for _, n := range livres {
+		minP = min(minP, n.Priority)
+	}
+	var set []NodeInfo
+	uniform, total := true, 0
+	for _, n := range livres {
+		if n.Priority != minP {
+			continue
+		}
+		n.Weight = max(n.Weight, 1)
+		if len(set) > 0 && n.Weight != set[0].Weight {
+			uniform = false
+		}
+		set = append(set, n)
+		total += n.Weight
+	}
+	if !uniform {
+		x := rand.IntN(total)
+		for _, n := range set {
+			if x < n.Weight {
+				return n
+			}
+			x -= n.Weight
+		}
+	}
+	best := occ[set[0].Hash]
+	for _, n := range set {
+		best = min(best, occ[n.Hash])
+	}
+	var ties []NodeInfo
+	for _, n := range set {
+		if occ[n.Hash] == best {
+			ties = append(ties, n)
+		}
+	}
+	return ties[rand.IntN(len(ties))]
+}
+
+func (m *Manager) proxyURL(conta string) string {
+	u, err := url.Parse(m.opt.ProxyURL)
+	if err != nil {
+		return m.opt.ProxyURL
+	}
+	u.User = url.User("publica." + conta)
+	return u.String()
+}
+
+func (m *Manager) resposta(r *reserva, ef Efetivo) *Reserva {
+	return &Reserva{Chave: r.chave, Conta: r.conta, Saida: r.node, SaidaTag: r.tag, IP: r.ip,
+		ExpiraEm: r.expira.UTC().Format(time.RFC3339), ProxyURL: m.proxyURL(r.conta), Maquina: m.opt.Maquina,
+		VagasPorIP: ef.Limites.VagasPorIP, IntervaloS: ef.Limites.IntervaloS}
+}
+
+func rfc(t time.Time) *string {
+	if t.IsZero() {
+		return nil
+	}
+	s := t.UTC().Format(time.RFC3339)
+	return &s
+}
+
+// Reservar grants (or renews) a slot. Atomic under m.mu.
+func (m *Manager) Reservar(p Pedido) (*Reserva, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	now := m.now()
+	m.limpar(now)
+
+	ef, ok := m.efetivo(p.Chave)
+	if !ok {
+		return nil, erro(404, "chave_desconhecida", "chave não configurada: "+p.Chave)
+	}
+	if p.Conta == "" || p.TTLSegundos <= 0 {
+		return nil, erro(400, "invalido", "conta e ttl_segundos (>0) são obrigatórios")
+	}
+	exp := now.Add(time.Duration(p.TTLSegundos) * time.Second)
+	nodes := m.be.Nodes()
+	byHash := make(map[string]NodeInfo, len(nodes))
+	for _, n := range nodes {
+		byHash[n.Hash] = n
+	}
+
+	k := rkey{p.Chave, p.Conta}
+	if cur := m.res[k]; cur != nil {
+		n, ok := byHash[cur.node]
+		if _, blk := m.bloqueado(cur.node, p.Chave, now); ok && n.Healthy && !blk {
+			if err := m.be.SetLease(cur.conta, cur.node, cur.ip, exp); err != nil {
+				return nil, erro(500, "interno", err.Error())
+			}
+			cur.expira = exp
+			return m.resposta(cur, ef), nil
+		}
+		delete(m.res, k)
+	}
+
+	var only string
+	if p.MesmaSaida {
+		var last *reserva
+		for _, r := range m.res {
+			if r.conta == p.Conta && (last == nil || r.expira.After(last.expira)) {
+				last = r
+			}
+		}
+		if last != nil {
+			only = last.node
+		}
+	}
+
+	occ, soon := m.ocupacao(p.Chave)
+	var livres []NodeInfo
+	var pior *motivo
+	for _, n := range nodes {
+		if !n.Healthy || (ef.PrioridadeMax != nil && n.Priority > *ef.PrioridadeMax) || (only != "" && n.Hash != only) {
+			continue
+		}
+		if ok, mt := m.avaliar(ef, n, occ, soon, now); ok {
+			livres = append(livres, n)
+		} else if pior == nil || mt.quando.Before(pior.quando) {
+			pior = &mt
+		}
+	}
+	if len(livres) == 0 {
+		e := erro(409, "sem_vaga", "")
+		if pior != nil {
+			e.Codigo, e.ProximaVagaEm = pior.cod, rfc(pior.quando)
+		}
+		if only != "" {
+			e.Codigo = "sem_vaga_na_saida"
+		}
+		return nil, e
+	}
+
+	n := escolher(livres, occ)
+	r := &reserva{chave: p.Chave, conta: p.Conta, node: n.Hash, tag: n.Tag, ip: n.IP, expira: exp}
+	if err := m.be.SetLease(r.conta, r.node, r.ip, exp); err != nil {
+		return nil, erro(500, "interno", err.Error())
+	}
+	m.res[k] = r
+	m.uso[bkey{n.Hash, p.Chave}]++
+	if err := m.st.IncUsoDiario(m.dia, n.Hash, p.Chave); err != nil {
+		log.Printf("reservas: persist uso diario: %v", err)
+	}
+	return m.resposta(r, ef), nil
+}
+
+// Liberar drops a reservation (idempotent) and fixes the account lease.
+func (m *Manager) Liberar(chave, conta string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	delete(m.res, rkey{chave, conta})
+	m.religar(conta)
+}
+
+// BloqueioPedido is the POST /bloqueios body.
+type BloqueioPedido struct {
+	Saida     string `json:"saida"`
+	Chave     string `json:"chave"`
+	Minutos   int    `json:"minutos"`
+	Motivo    string `json:"motivo"`
+	Evidencia string `json:"evidencia"`
+}
+
+// BloqueioResp is the 201 body.
+type BloqueioResp struct {
+	Saida string `json:"saida"`
+	Chave string `json:"chave"`
+	IP    string `json:"ip"`
+	Ate   string `json:"ate"`
+}
+
+func achar(nodes []NodeInfo, saida string) (NodeInfo, bool) {
+	for _, n := range nodes {
+		if n.Hash == saida {
+			return n, true
+		}
+	}
+	for _, n := range nodes {
+		if n.Tag == saida {
+			return n, true
+		}
+	}
+	return NodeInfo{}, false
+}
+
+// Bloquear blocks (node, chave) for minutos (default: descanso_minutos of the chave).
+func (m *Manager) Bloquear(p BloqueioPedido) (*BloqueioResp, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	ef, ok := m.efetivo(p.Chave)
+	if !ok {
+		return nil, erro(404, "chave_desconhecida", "chave não configurada: "+p.Chave)
+	}
+	if p.Minutos < 0 {
+		return nil, erro(400, "invalido", "minutos deve ser >= 0")
+	}
+	n, ok := achar(m.be.Nodes(), p.Saida)
+	if !ok {
+		return nil, erro(404, "saida_desconhecida", "saída não encontrada: "+p.Saida)
+	}
+	min := p.Minutos
+	if min == 0 {
+		min = ef.Limites.DescansoMinutos
+	}
+	ate := m.now().Add(time.Duration(min) * time.Minute)
+	b := state.Bloqueio{NodeHash: n.Hash, Chave: p.Chave, IP: n.IP, AteNs: ate.UnixNano(), Motivo: p.Motivo, Evidencia: p.Evidencia}
+	if err := m.st.UpsertBloqueio(b); err != nil {
+		return nil, erro(500, "interno", err.Error())
+	}
+	m.bloq[bkey{n.Hash, p.Chave}] = b
+	return &BloqueioResp{Saida: n.Hash, Chave: p.Chave, IP: n.IP, Ate: ate.UTC().Format(time.RFC3339)}, nil
+}
+
+// Desbloquear removes a block (idempotent). saida is a hash or tag.
+func (m *Manager) Desbloquear(saida, chave string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	hash := saida
+	if n, ok := achar(m.be.Nodes(), saida); ok {
+		hash = n.Hash
+	}
+	delete(m.bloq, bkey{hash, chave})
+	return m.st.DeleteBloqueio(hash, chave)
+}
+
+// ConfigYAML returns the stored YAML (or the defaults).
+func (m *Manager) ConfigYAML() string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.yml != "" {
+		return m.yml
+	}
+	b, _ := yaml.Marshal(m.cfg)
+	return string(b)
+}
+
+// AplicarConfig validates src and, unless dryRun, persists and activates it.
+func (m *Manager) AplicarConfig(src []byte, dryRun bool) (Diff, error) {
+	next, err := ParseConfig(src)
+	if err != nil {
+		return Diff{}, erro(400, "config_invalida", err.Error())
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	d := DiffConfig(m.cfg, next)
+	if dryRun {
+		return d, nil
+	}
+	if err := m.st.SetTribunaisConfig(string(src)); err != nil {
+		return Diff{}, erro(500, "interno", err.Error())
+	}
+	m.cfg, m.yml, d.Aplicado = next, string(src), true
+	return d, nil
+}
+
+// --- GET /tribunais ---
+
+type StatusUso struct {
+	Saida    string `json:"saida"`
+	SaidaTag string `json:"saida_tag"`
+	IP       string `json:"ip"`
+	Usos     int    `json:"usos"`
+}
+
+type StatusBloqueio struct {
+	Saida             string `json:"saida"`
+	SaidaTag          string `json:"saida_tag"`
+	IP                string `json:"ip"`
+	Ate               string `json:"ate"`
+	SegundosRestantes int    `json:"segundos_restantes"`
+	Motivo            string `json:"motivo"`
+}
+
+type StatusReserva struct {
+	Conta    string `json:"conta"`
+	SaidaTag string `json:"saida_tag"`
+	ExpiraEm string `json:"expira_em"`
+}
+
+type StatusTribunal struct {
+	Chave         string   `json:"chave"`
+	Rotulo        string   `json:"rotulo"`
+	Hosts         []string `json:"hosts"`
+	Limites       Limites  `json:"limites"`
+	PrioridadeMax *int     `json:"prioridade_max,omitempty"`
+	Ocupacao      struct {
+		Ativas int `json:"ativas"`
+		Total  int `json:"total"`
+	} `json:"ocupacao"`
+	UsoDiario []StatusUso      `json:"uso_diario"`
+	Bloqueios []StatusBloqueio `json:"bloqueios"`
+	Reservas  []StatusReserva  `json:"reservas"`
+}
+
+// Status reports every configured chave.
+func (m *Manager) Status() []StatusTribunal {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	now := m.now()
+	m.limpar(now)
+	nodes := m.be.Nodes()
+	byHash := make(map[string]NodeInfo, len(nodes))
+	for _, n := range nodes {
+		byHash[n.Hash] = n
+	}
+	out := []StatusTribunal{}
+	for _, ef := range m.cfg.Efetivos() {
+		st := StatusTribunal{Chave: ef.Chave, Rotulo: ef.Rotulo, Hosts: ef.Hosts, Limites: ef.Limites, PrioridadeMax: ef.PrioridadeMax,
+			UsoDiario: []StatusUso{}, Bloqueios: []StatusBloqueio{}, Reservas: []StatusReserva{}}
+		for _, n := range nodes {
+			if n.Healthy && (ef.PrioridadeMax == nil || n.Priority <= *ef.PrioridadeMax) {
+				st.Ocupacao.Total += ef.Limites.VagasPorIP
+			}
+		}
+		for _, r := range m.res {
+			if r.chave == ef.Chave {
+				st.Ocupacao.Ativas++
+				st.Reservas = append(st.Reservas, StatusReserva{r.conta, r.tag, r.expira.UTC().Format(time.RFC3339)})
+			}
+		}
+		for k, c := range m.uso {
+			if k.chave == ef.Chave {
+				n := byHash[k.node]
+				st.UsoDiario = append(st.UsoDiario, StatusUso{k.node, n.Tag, n.IP, c})
+			}
+		}
+		for k, b := range m.bloq {
+			if k.chave == ef.Chave {
+				n := byHash[k.node]
+				ate := time.Unix(0, b.AteNs)
+				st.Bloqueios = append(st.Bloqueios, StatusBloqueio{k.node, n.Tag, b.IP, ate.UTC().Format(time.RFC3339),
+					int(ate.Sub(now).Seconds()), b.Motivo})
+			}
+		}
+		sort.Slice(st.Reservas, func(i, j int) bool { return st.Reservas[i].Conta < st.Reservas[j].Conta })
+		sort.Slice(st.UsoDiario, func(i, j int) bool { return st.UsoDiario[i].Saida < st.UsoDiario[j].Saida })
+		sort.Slice(st.Bloqueios, func(i, j int) bool { return st.Bloqueios[i].Saida < st.Bloqueios[j].Saida })
+		out = append(out, st)
+	}
+	return out
+}
+
+// SetClock replaces the time source (tests).
+func (m *Manager) SetClock(now func() time.Time) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.now = now
+}

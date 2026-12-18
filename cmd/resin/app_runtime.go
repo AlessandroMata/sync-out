@@ -22,6 +22,7 @@ import (
 	"github.com/Resinat/Resin/internal/node"
 	"github.com/Resinat/Resin/internal/proxy"
 	"github.com/Resinat/Resin/internal/requestlog"
+	"github.com/Resinat/Resin/internal/reservas"
 	"github.com/Resinat/Resin/internal/routing"
 	"github.com/Resinat/Resin/internal/service"
 	"github.com/Resinat/Resin/internal/state"
@@ -392,6 +393,13 @@ func (a *resinApp) buildNetworkServers(engine *state.StateEngine) error {
 		GeoIP:          a.geoSvc,
 		MatcherRuntime: a.accountMatcher,
 		Reconnect:      a.topoRuntime.outboundMgr.ReconnectNode,
+	}
+
+	if rm, err := reservas.New(service.NewReservasBackend(cpService), engine, reservas.OptionsFromEnv()); err != nil {
+		log.Printf("reservas disabled: %v", err)
+	} else {
+		cpService.Reservas = rm
+		go rm.Run(context.Background())
 	}
 
 	apiSrv := api.NewServerWithAddress(

@@ -1,0 +1,179 @@
+package api
+
+import (
+	"crypto/sha256"
+	"crypto/subtle"
+	"errors"
+	"io"
+	"net/http"
+	"strings"
+
+	"github.com/Resinat/Resin/internal/reservas"
+)
+
+// ScopedTokens are the extra tokens of the sync contract. The admin token
+// accesses everything; Central only reservas/bloqueios/GET tribunais; Deploy
+// only GET/PUT tribunais/config. Empty tokens never match.
+type ScopedTokens struct {
+	Admin, Central, Deploy string
+}
+
+const (
+	scopeCentral = "central"
+	scopeDeploy  = "deploy"
+)
+
+func tokenEq(got, want string) bool {
+	if want == "" {
+		return false
+	}
+	a, b := sha256.Sum256([]byte(got)), sha256.Sum256([]byte(want))
+	return subtle.ConstantTimeCompare(a[:], b[:]) == 1
+}
+
+// scoped authenticates a request for the given scope: 401 without a Bearer
+// token, 403 for a wrong token or a token of another scope.
+func (t ScopedTokens) scoped(scope string, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if t.Admin == "" { // admin auth intentionally disabled (see AuthMiddleware)
+			next.ServeHTTP(w, r)
+			return
+		}
+		tok, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+		if !ok {
+			WriteError(w, http.StatusUnauthorized, "UNAUTHORIZED", "missing or invalid Authorization header")
+			return
+		}
+		want := t.Central
+		if scope == scopeDeploy {
+			want = t.Deploy
+		}
+		// Evaluate both comparisons so timing does not reveal which matched.
+		isAdmin, isScope := tokenEq(tok, t.Admin), tokenEq(tok, want)
+		if !isAdmin && !isScope {
+			WriteError(w, http.StatusForbidden, "FORBIDDEN", "token inválido ou sem escopo para esta rota")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func writeReservasErr(w http.ResponseWriter, err error) {
+	var e *reservas.Erro
+	if errors.As(err, &e) {
+		WriteJSON(w, e.Status, e)
+		return
+	}
+	WriteJSON(w, http.StatusInternalServerError, &reservas.Erro{Codigo: "interno", Mensagem: err.Error()})
+}
+
+type itemLote struct {
+	OK bool `json:"ok"`
+	*reservas.Reserva
+	*reservas.Erro
+}
+
+// RegisterReservasRoutes mounts the sync-contract routes (own token scopes)
+// on the top-level mux, ahead of the admin-only /api/ catch-all.
+func RegisterReservasRoutes(mux *http.ServeMux, m *reservas.Manager, tok ScopedTokens, maxBody int64) {
+	sub := http.NewServeMux()
+	central := func(pattern string, h http.HandlerFunc) { sub.Handle(pattern, tok.scoped(scopeCentral, h)) }
+
+	central("POST /api/v1/reservas", func(w http.ResponseWriter, r *http.Request) {
+		var p reservas.Pedido
+		if err := DecodeBody(r, &p); err != nil {
+			WriteError(w, http.StatusBadRequest, "INVALID_ARGUMENT", err.Error())
+			return
+		}
+		res, err := m.Reservar(p)
+		if err != nil {
+			writeReservasErr(w, err)
+			return
+		}
+		WriteJSON(w, http.StatusCreated, res)
+	})
+
+	central("POST /api/v1/reservas/lote", func(w http.ResponseWriter, r *http.Request) {
+		var ps []reservas.Pedido
+		if err := DecodeBody(r, &ps); err != nil {
+			WriteError(w, http.StatusBadRequest, "INVALID_ARGUMENT", err.Error())
+			return
+		}
+		out := make([]itemLote, 0, len(ps))
+		for _, p := range ps {
+			res, err := m.Reservar(p)
+			var e *reservas.Erro
+			if err != nil {
+				if !errors.As(err, &e) {
+					e = &reservas.Erro{Codigo: "interno", Mensagem: err.Error()}
+				}
+				out = append(out, itemLote{Erro: e})
+				continue
+			}
+			out = append(out, itemLote{OK: true, Reserva: res})
+		}
+		WriteJSON(w, http.StatusOK, out)
+	})
+
+	central("DELETE /api/v1/reservas/{chave}/{conta}", func(w http.ResponseWriter, r *http.Request) {
+		m.Liberar(PathParam(r, "chave"), PathParam(r, "conta"))
+		w.WriteHeader(http.StatusNoContent)
+	})
+
+	central("POST /api/v1/bloqueios", func(w http.ResponseWriter, r *http.Request) {
+		var p reservas.BloqueioPedido
+		if err := DecodeBody(r, &p); err != nil {
+			WriteError(w, http.StatusBadRequest, "INVALID_ARGUMENT", err.Error())
+			return
+		}
+		res, err := m.Bloquear(p)
+		if err != nil {
+			writeReservasErr(w, err)
+			return
+		}
+		WriteJSON(w, http.StatusCreated, res)
+	})
+
+	central("DELETE /api/v1/bloqueios/{saida}/{chave}", func(w http.ResponseWriter, r *http.Request) {
+		if err := m.Desbloquear(PathParam(r, "saida"), PathParam(r, "chave")); err != nil {
+			writeReservasErr(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+
+	central("GET /api/v1/tribunais", func(w http.ResponseWriter, _ *http.Request) {
+		WriteJSON(w, http.StatusOK, m.Status())
+	})
+
+	deploy := func(pattern string, h http.HandlerFunc) { sub.Handle(pattern, tok.scoped(scopeDeploy, h)) }
+
+	deploy("GET /api/v1/tribunais/config", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/yaml")
+		_, _ = io.WriteString(w, m.ConfigYAML())
+	})
+
+	deploy("PUT /api/v1/tribunais/config", func(w http.ResponseWriter, r *http.Request) {
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			WriteError(w, http.StatusBadRequest, "INVALID_ARGUMENT", err.Error())
+			return
+		}
+		dry := r.URL.Query().Get("dry_run")
+		d, err := m.AplicarConfig(body, dry == "1" || dry == "true")
+		if err != nil {
+			writeReservasErr(w, err)
+			return
+		}
+		WriteJSON(w, http.StatusOK, d)
+	})
+
+	h := RequestBodyLimitMiddleware(maxBody, sub)
+	for _, p := range []string{
+		"POST /api/v1/reservas", "POST /api/v1/reservas/lote", "DELETE /api/v1/reservas/{chave}/{conta}",
+		"POST /api/v1/bloqueios", "DELETE /api/v1/bloqueios/{saida}/{chave}",
+		"GET /api/v1/tribunais", "GET /api/v1/tribunais/config", "PUT /api/v1/tribunais/config",
+	} {
+		mux.Handle(p, h)
+	}
+}

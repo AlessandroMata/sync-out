@@ -1,0 +1,239 @@
+# Contrato Sync ↔ sync-out: tribunais, reservas e bloqueios
+
+Rotas novas do gateway de saídas. Autenticação por `Authorization: Bearer <token>`:
+
+| Token (env)                | Acessa                                                        |
+|----------------------------|---------------------------------------------------------------|
+| `RESIN_ADMIN_TOKEN`        | tudo                                                          |
+| `SYNC_OUT_TOKEN_CENTRAL`   | `reservas`, `reservas/lote`, `bloqueios`, `GET tribunais`     |
+| `SYNC_OUT_TOKEN_DEPLOY`    | `GET`/`PUT tribunais/config`                                  |
+
+Sem cabeçalho → `401`. Token errado ou de outro escopo → `403`. A comparação é em tempo constante.
+Token de escopo vazio (env não definida) nunca autentica.
+
+Outras envs: `SYNC_OUT_PROXY_URL_INTERNO` (padrão `http://sync-out:2260`) e `SYNC_OUT_MAQUINA` (padrão: hostname).
+
+## Semântica
+
+- **Reserva** = (chave, conta) ocupa 1 vaga em 1 saída (node). Idempotente: repetir devolve a mesma saída e renova `expira_em`.
+  Atômica: nunca há mais de `vagas_por_ip` reservas ativas no mesmo node para a chave.
+- **Candidatos**: nodes saudáveis (circuito fechado, outbound pronto, `egress_ip` conhecido, habilitado), com `priority <= saidas.prioridade_max`
+  (se definido), sem bloqueio ativo (node, chave), uso do dia (node, chave) `< teto_diario_por_ip` (0 = sem teto; dia em `America/Sao_Paulo`)
+  e vagas livres. Escolha: menor `priority`; pesos iguais → node menos ocupado; pesos diferentes → sorteio por `weight`.
+- **`mesma_saida: true`**: se a conta já tem reserva (qualquer chave), usa o mesmo node; se não couber → `409 sem_vaga_na_saida`.
+- **Lease**: a reserva cria/força a lease sticky da plataforma `publica` (criada se não existir) para a conta, apontando ao node reservado.
+  O proxy com usuário `publica.<conta>` (sem senha) sai por esse node. `DELETE` remove a lease (se a conta ainda tiver outra
+  reserva, a lease passa para a mais longa). TTL vencido: reserva e lease somem (varredura a cada 5 s).
+- **Bloqueio** de (node, chave) tira o node dos candidatos da chave até `ate`. Persistido (sobrevive a restart), assim como o uso diário e a config.
+- `proxima_vaga_em`: menor `expira_em` entre as reservas que ocupam as vagas, ou fim do bloqueio, ou meia-noite (`teto_diario`).
+
+Config (YAML) — campos omitidos herdam de `padrao`:
+
+```yaml
+padrao: {vagas_por_ip: 1, teto_diario_por_ip: 500, descanso_minutos: 15, intervalo_s: 5}
+tribunais:
+  - {chave: "8.05:PJE", rotulo: "TJBA-PJe", hosts: ["*.tjba.jus.br"], vagas_por_ip: 2,
+     teto_diario_por_ip: 800, descanso_minutos: 15, intervalo_s: 3,
+     saidas: {prioridade_max: 10}}
+```
+
+Validação: `chave` ~ `^\d\.\d\d:[A-Z_]+$`; `hosts` como `dominio.tld` ou `*.dominio.tld`; `vagas_por_ip >= 1`; demais números `>= 0`; chaves únicas; campos desconhecidos são rejeitados.
+
+## OpenAPI 3
+
+```yaml
+openapi: 3.0.3
+info: {title: sync-out — tribunais, reservas e bloqueios, version: "1.0"}
+servers: [{url: "http://sync-out:2260"}]
+security: [{bearer: []}]
+components:
+  securitySchemes:
+    bearer: {type: http, scheme: bearer}
+  schemas:
+    Pedido:
+      type: object
+      required: [chave, conta, ttl_segundos]
+      properties:
+        chave: {type: string, example: "8.05:PJE"}
+        conta: {type: string, example: "c1"}
+        ttl_segundos: {type: integer, minimum: 1, example: 600}
+        mesma_saida: {type: boolean, default: false}
+    Reserva:
+      type: object
+      properties:
+        chave: {type: string}
+        conta: {type: string}
+        saida: {type: string, description: node_hash}
+        saida_tag: {type: string}
+        ip: {type: string}
+        expira_em: {type: string, format: date-time}
+        proxy_url: {type: string, example: "http://publica.c1@sync-out:2260"}
+        maquina: {type: string}
+        vagas_por_ip: {type: integer}
+        intervalo_s: {type: integer}
+    Conflito:
+      type: object
+      properties:
+        codigo: {type: string, enum: [sem_vaga, bloqueado, teto_diario, sem_vaga_na_saida]}
+        proxima_vaga_em: {type: string, format: date-time, nullable: true}
+    Erro:
+      type: object
+      properties:
+        codigo: {type: string, enum: [invalido, chave_desconhecida, saida_desconhecida, config_invalida, interno]}
+        mensagem: {type: string}
+    ItemLote:
+      oneOf:
+        - allOf: [{$ref: "#/components/schemas/Reserva"}, {type: object, properties: {ok: {type: boolean, enum: [true]}}}]
+        - allOf: [{$ref: "#/components/schemas/Conflito"}, {type: object, properties: {ok: {type: boolean, enum: [false]}, mensagem: {type: string}}}]
+    BloqueioPedido:
+      type: object
+      required: [saida, chave]
+      properties:
+        saida: {type: string, description: node_hash ou tag}
+        chave: {type: string}
+        minutos: {type: integer, minimum: 0, description: omitido/0 = descanso_minutos da chave}
+        motivo: {type: string}
+        evidencia: {type: string}
+    Bloqueio:
+      type: object
+      properties:
+        saida: {type: string}
+        chave: {type: string}
+        ip: {type: string}
+        ate: {type: string, format: date-time}
+    DiffConfig:
+      type: object
+      properties:
+        adicionados: {type: array, items: {type: string}}
+        removidos: {type: array, items: {type: string}}
+        alterados: {type: array, items: {type: string}}
+        padrao_alterado: {type: boolean}
+        aplicado: {type: boolean}
+    Tribunal:
+      type: object
+      properties:
+        chave: {type: string}
+        rotulo: {type: string}
+        hosts: {type: array, items: {type: string}}
+        limites:
+          type: object
+          properties:
+            vagas_por_ip: {type: integer}
+            teto_diario_por_ip: {type: integer}
+            descanso_minutos: {type: integer}
+            intervalo_s: {type: integer}
+        prioridade_max: {type: integer, nullable: true}
+        ocupacao:
+          type: object
+          properties:
+            ativas: {type: integer}
+            total: {type: integer, description: vagas_por_ip × nodes elegíveis}
+        uso_diario:
+          type: array
+          items:
+            type: object
+            properties: {saida: {type: string}, saida_tag: {type: string}, ip: {type: string}, usos: {type: integer}}
+        bloqueios:
+          type: array
+          items:
+            type: object
+            properties:
+              saida: {type: string}
+              saida_tag: {type: string}
+              ip: {type: string}
+              ate: {type: string, format: date-time}
+              segundos_restantes: {type: integer}
+              motivo: {type: string}
+        reservas:
+          type: array
+          items:
+            type: object
+            properties: {conta: {type: string}, saida_tag: {type: string}, expira_em: {type: string, format: date-time}}
+paths:
+  /api/v1/reservas:
+    post:
+      summary: Reserva (ou renova) uma vaga. Escopo central.
+      requestBody: {required: true, content: {application/json: {schema: {$ref: "#/components/schemas/Pedido"}}}}
+      responses:
+        "201": {description: reservada, content: {application/json: {schema: {$ref: "#/components/schemas/Reserva"}}}}
+        "400": {description: pedido inválido, content: {application/json: {schema: {$ref: "#/components/schemas/Erro"}}}}
+        "404": {description: chave desconhecida, content: {application/json: {schema: {$ref: "#/components/schemas/Erro"}}}}
+        "409": {description: sem vaga, content: {application/json: {schema: {$ref: "#/components/schemas/Conflito"}}}}
+        "401": {description: sem token}
+        "403": {description: token errado / sem escopo}
+  /api/v1/reservas/lote:
+    post:
+      summary: Várias reservas; cada item tem ok true/false. Escopo central.
+      requestBody: {required: true, content: {application/json: {schema: {type: array, items: {$ref: "#/components/schemas/Pedido"}}}}}
+      responses:
+        "200": {description: resultado por item, na ordem do pedido, content: {application/json: {schema: {type: array, items: {$ref: "#/components/schemas/ItemLote"}}}}}
+  /api/v1/reservas/{chave}/{conta}:
+    delete:
+      summary: Libera a reserva (idempotente) e remove/realinha a lease. Escopo central.
+      parameters:
+        - {name: chave, in: path, required: true, schema: {type: string}}
+        - {name: conta, in: path, required: true, schema: {type: string}}
+      responses: {"204": {description: sempre}}
+  /api/v1/bloqueios:
+    post:
+      summary: Bloqueia (saída, chave). Escopo central.
+      requestBody: {required: true, content: {application/json: {schema: {$ref: "#/components/schemas/BloqueioPedido"}}}}
+      responses:
+        "201": {description: bloqueado, content: {application/json: {schema: {$ref: "#/components/schemas/Bloqueio"}}}}
+        "404": {description: chave ou saída desconhecida, content: {application/json: {schema: {$ref: "#/components/schemas/Erro"}}}}
+  /api/v1/bloqueios/{saida}/{chave}:
+    delete:
+      summary: Remove o bloqueio (idempotente). saida = node_hash ou tag. Escopo central.
+      parameters:
+        - {name: saida, in: path, required: true, schema: {type: string}}
+        - {name: chave, in: path, required: true, schema: {type: string}}
+      responses: {"204": {description: sempre}}
+  /api/v1/tribunais:
+    get:
+      summary: Estado por chave. Escopo central.
+      responses:
+        "200": {description: ok, content: {application/json: {schema: {type: array, items: {$ref: "#/components/schemas/Tribunal"}}}}}
+  /api/v1/tribunais/config:
+    get:
+      summary: Config YAML vigente. Escopo deploy.
+      responses:
+        "200": {description: YAML, content: {application/yaml: {schema: {type: string}}}}
+    put:
+      summary: Aplica a config YAML e responde a diferença. Escopo deploy.
+      parameters:
+        - {name: dry_run, in: query, schema: {type: string, enum: ["1", "true"]}, description: só mostra a diferença, não aplica}
+      requestBody: {required: true, content: {application/yaml: {schema: {type: string}}}}
+      responses:
+        "200": {description: diferença, content: {application/json: {schema: {$ref: "#/components/schemas/DiffConfig"}}}}
+        "400": {description: config inválida, content: {application/json: {schema: {$ref: "#/components/schemas/Erro"}}}}
+```
+
+## Exemplos
+
+```bash
+# reserva
+curl -s -X POST http://sync-out:2260/api/v1/reservas -H "Authorization: Bearer $SYNC_OUT_TOKEN_CENTRAL" \
+  -d '{"chave":"8.05:PJE","conta":"c1","ttl_segundos":600}'
+# 201
+# {"chave":"8.05:PJE","conta":"c1","saida":"3f9a…","saida_tag":"nord-br-12","ip":"203.0.113.7",
+#  "expira_em":"2026-12-18T15:10:00Z","proxy_url":"http://publica.c1@sync-out:2260","maquina":"sync-out-1",
+#  "vagas_por_ip":2,"intervalo_s":3}
+
+# 409
+# {"codigo":"teto_diario","proxima_vaga_em":"2026-12-19T03:00:00Z"}
+
+# lote misto → 200
+# [{"ok":true,"chave":"8.26:ESAJ","conta":"a","saida":"3f9a…", …},
+#  {"ok":false,"codigo":"sem_vaga","proxima_vaga_em":"2026-12-18T15:01:00Z"},
+#  {"ok":false,"codigo":"chave_desconhecida","mensagem":"chave não configurada: 9.99:XXX"}]
+
+# bloqueio (minutos omitido = descanso_minutos da chave)
+curl -s -X POST http://sync-out:2260/api/v1/bloqueios -H "Authorization: Bearer $SYNC_OUT_TOKEN_CENTRAL" \
+  -d '{"saida":"nord-br-12","chave":"8.05:PJE","minutos":30,"motivo":"captcha"}'
+# 201 {"saida":"3f9a…","chave":"8.05:PJE","ip":"203.0.113.7","ate":"2026-12-18T15:30:00Z"}
+
+# config: dry-run, depois aplica
+curl -s -X PUT "http://sync-out:2260/api/v1/tribunais/config?dry_run=1" -H "Authorization: Bearer $SYNC_OUT_TOKEN_DEPLOY" \
+  -H "Content-Type: application/yaml" --data-binary @tribunais.yaml
+# {"adicionados":["8.19:PROJUDI"],"removidos":[],"alterados":["8.05:PJE"],"padrao_alterado":false,"aplicado":false}
+```

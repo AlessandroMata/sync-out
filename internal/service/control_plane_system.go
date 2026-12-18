@@ -15,6 +15,7 @@ import (
 	"github.com/Resinat/Resin/internal/node"
 	"github.com/Resinat/Resin/internal/probe"
 	"github.com/Resinat/Resin/internal/proxy"
+	"github.com/Resinat/Resin/internal/reservas"
 	"github.com/Resinat/Resin/internal/routing"
 	"github.com/Resinat/Resin/internal/state"
 	"github.com/Resinat/Resin/internal/topology"
@@ -64,6 +65,8 @@ type ControlPlaneService struct {
 	EndpointRuntime EndpointRuntime
 	// Reconnect rebuilds a node outbound (tears down and reopens the tunnel).
 	Reconnect func(node.Hash) bool
+	// Reservas is the court reservation/block engine (sync contract); may be nil.
+	Reservas *reservas.Manager
 
 	configMu      sync.Mutex
 	configVersion int

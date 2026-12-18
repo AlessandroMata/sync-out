@@ -159,6 +159,16 @@ func NewServerWithAddress(
 		authed.Handle("GET /api/v1/metrics/snapshots/node-latency-distribution", HandleSnapshotNodeLatencyDistribution(metricsManager))
 	}
 
+	// Sync contract (reservas/bloqueios/tribunais): own token scopes, more
+	// specific than the admin-only "/api/" catch-all below.
+	if cp != nil && cp.Reservas != nil {
+		tok := ScopedTokens{Admin: adminToken}
+		if envCfg != nil {
+			tok.Central, tok.Deploy = envCfg.TokenCentral, envCfg.TokenDeploy
+		}
+		RegisterReservasRoutes(mux, cp.Reservas, tok, apiMaxBodyBytes)
+	}
+
 	limitedAuthed := RequestBodyLimitMiddleware(apiMaxBodyBytes, authed)
 	mux.Handle("/api/", AuthMiddleware(adminToken, limitedAuthed))
 	registerEmbeddedWebUI(mux)

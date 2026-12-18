@@ -57,6 +57,9 @@ type EnvConfig struct {
 	AuthVersion AuthVersion
 	AdminToken  string
 	ProxyToken  string
+	// Sync contract scoped tokens (SYNC_OUT_TOKEN_CENTRAL / SYNC_OUT_TOKEN_DEPLOY); empty = disabled.
+	TokenCentral string
+	TokenDeploy  string
 
 	// Metrics
 	MetricThroughputIntervalSeconds   int
@@ -143,6 +146,8 @@ func LoadEnvConfig() (*EnvConfig, error) {
 		cfg.AuthVersion = NormalizeAuthVersion(authVersionRaw)
 	}
 	cfg.AdminToken = adminToken
+	cfg.TokenCentral = os.Getenv("SYNC_OUT_TOKEN_CENTRAL")
+	cfg.TokenDeploy = os.Getenv("SYNC_OUT_TOKEN_DEPLOY")
 	cfg.ProxyToken = proxyToken
 
 	// --- Metrics ---
