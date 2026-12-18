@@ -1,9 +1,12 @@
 export type Subscription = {
   id: string;
   name: string;
-  source_type: "remote" | "local";
+  source_type: "remote" | "local" | "nordvpn";
   url: string;
   content: string;
+  private_key_configured: boolean;
+  country_id: number;
+  max_connections: number;
   update_interval: string;
   node_count: number;
   healthy_node_count: number;
@@ -29,9 +32,12 @@ export type PageResponse<T> = {
 
 export type SubscriptionCreateInput = {
   name: string;
-  source_type?: "remote" | "local";
+  source_type?: "remote" | "local" | "nordvpn";
   url?: string;
   content?: string;
+  private_key?: string;
+  country_id?: number;
+  max_connections?: number;
   update_interval?: string;
   enabled?: boolean;
   default_routing_disabled?: boolean;
@@ -46,6 +52,9 @@ export type SubscriptionUpdateInput = {
   name?: string;
   url?: string;
   content?: string;
+  private_key?: string;
+  country_id?: number;
+  max_connections?: number;
   update_interval?: string;
   enabled?: boolean;
   default_routing_disabled?: boolean;

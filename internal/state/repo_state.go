@@ -301,8 +301,8 @@ func (r *StateRepo) UpsertSubscription(s model.Subscription) error {
 	if s.SourceType == "" {
 		s.SourceType = "remote"
 	}
-	if s.SourceType != "remote" && s.SourceType != "local" {
-		return fmt.Errorf("source_type: must be remote or local, got %q", s.SourceType)
+	if s.SourceType != "remote" && s.SourceType != "local" && s.SourceType != "nordvpn" {
+		return fmt.Errorf("source_type: must be remote, local or nordvpn, got %q", s.SourceType)
 	}
 
 	r.mu.Lock()
@@ -310,8 +310,9 @@ func (r *StateRepo) UpsertSubscription(s model.Subscription) error {
 
 	_, err := r.db.Exec(`
 			INSERT INTO subscriptions (id, name, source_type, url, content, update_interval_ns, enabled,
-			                           ephemeral, incremental_alive_nodes, ephemeral_node_evict_delay_ns, created_at_ns, updated_at_ns, chain_proxy, chain_relay, default_routing_disabled)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			                           ephemeral, incremental_alive_nodes, ephemeral_node_evict_delay_ns, created_at_ns, updated_at_ns, chain_proxy, chain_relay, default_routing_disabled,
+			                           nord_private_key, nord_country_id, nord_max_connections)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 			ON CONFLICT(id) DO UPDATE SET
 				name               = excluded.name,
 				source_type        = excluded.source_type,
@@ -324,10 +325,14 @@ func (r *StateRepo) UpsertSubscription(s model.Subscription) error {
 				chain_proxy = excluded.chain_proxy,
 				chain_relay = excluded.chain_relay,
 				default_routing_disabled = excluded.default_routing_disabled,
+				nord_private_key = excluded.nord_private_key,
+				nord_country_id = excluded.nord_country_id,
+				nord_max_connections = excluded.nord_max_connections,
 				ephemeral_node_evict_delay_ns = excluded.ephemeral_node_evict_delay_ns,
 				updated_at_ns      = excluded.updated_at_ns
 		`, s.ID, s.Name, s.SourceType, s.URL, s.Content, s.UpdateIntervalNs, s.Enabled,
-		s.Ephemeral, s.IncrementalAliveNodes, s.EphemeralNodeEvictDelayNs, s.CreatedAtNs, s.UpdatedAtNs, s.ChainProxy, s.ChainRelay, s.DefaultRoutingDisabled)
+		s.Ephemeral, s.IncrementalAliveNodes, s.EphemeralNodeEvictDelayNs, s.CreatedAtNs, s.UpdatedAtNs, s.ChainProxy, s.ChainRelay, s.DefaultRoutingDisabled,
+		s.NordPrivateKey, s.NordCountryID, s.NordMaxConnections)
 	return err
 }
 
@@ -350,7 +355,8 @@ func (r *StateRepo) DeleteSubscription(id string) error {
 // ListSubscriptions returns all subscriptions.
 func (r *StateRepo) ListSubscriptions() ([]model.Subscription, error) {
 	rows, err := r.db.Query(`SELECT id, name, source_type, url, content, update_interval_ns, enabled,
-		ephemeral, incremental_alive_nodes, ephemeral_node_evict_delay_ns, created_at_ns, updated_at_ns, chain_proxy, chain_relay, default_routing_disabled FROM subscriptions`)
+		ephemeral, incremental_alive_nodes, ephemeral_node_evict_delay_ns, created_at_ns, updated_at_ns, chain_proxy, chain_relay, default_routing_disabled,
+		nord_private_key, nord_country_id, nord_max_connections FROM subscriptions`)
 	if err != nil {
 		return nil, err
 	}
@@ -360,7 +366,8 @@ func (r *StateRepo) ListSubscriptions() ([]model.Subscription, error) {
 	for rows.Next() {
 		var s model.Subscription
 		if err := rows.Scan(&s.ID, &s.Name, &s.SourceType, &s.URL, &s.Content, &s.UpdateIntervalNs, &s.Enabled,
-			&s.Ephemeral, &s.IncrementalAliveNodes, &s.EphemeralNodeEvictDelayNs, &s.CreatedAtNs, &s.UpdatedAtNs, &s.ChainProxy, &s.ChainRelay, &s.DefaultRoutingDisabled); err != nil {
+			&s.Ephemeral, &s.IncrementalAliveNodes, &s.EphemeralNodeEvictDelayNs, &s.CreatedAtNs, &s.UpdatedAtNs, &s.ChainProxy, &s.ChainRelay, &s.DefaultRoutingDisabled,
+			&s.NordPrivateKey, &s.NordCountryID, &s.NordMaxConnections); err != nil {
 			return nil, err
 		}
 		if s.SourceType == "" {

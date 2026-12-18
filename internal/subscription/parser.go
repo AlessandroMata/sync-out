@@ -108,6 +108,14 @@ func parseSubscriptionContent(data []byte) (parseAttempt, error) {
 		return parseAttempt{}, nil
 	}
 
+	if looksLikeWireGuardConf(string(trimmed)) {
+		nodes, err := parseWireGuardConf(normalizeTextContent(string(trimmed)))
+		if err != nil {
+			return parseAttempt{}, err
+		}
+		return parseAttempt{nodes: nodes, recognized: true}, nil
+	}
+
 	if looksLikeJSON(trimmed) {
 		nodes, recognized, err := parseJSONSubscription(trimmed)
 		if err != nil {

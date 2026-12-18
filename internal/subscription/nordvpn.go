@@ -1,0 +1,138 @@
+package subscription
+
+import (
+	"encoding/json"
+	"fmt"
+	"sort"
+	"strings"
+	"time"
+)
+
+const (
+	nordRecommendationsBase = "https://api.nordvpn.com/v1/servers/recommendations"
+	// NordDefaultMaxConnections is the default number of NordVPN outbounds.
+	NordDefaultMaxConnections = 10
+	// NordMaxConnectionsLimit is the upper bound of max_connections.
+	NordMaxConnectionsLimit = 10
+	// NordDeadAfter is how long a circuit may stay open before the server is replaced.
+	NordDeadAfter = 10 * time.Minute
+	// NordPrivateKeyEnv supplies the private key when the subscription field is empty.
+	NordPrivateKeyEnv = "RESIN_NORDVPN_PRIVATE_KEY"
+
+	nordWireGuardPort = 51820
+	nordLocalAddress  = "10.5.0.2/32"
+	nordMTU           = 1380
+)
+
+// NordConfig is the managed NordVPN source configuration.
+type NordConfig struct {
+	PrivateKey     string
+	CountryID      int
+	MaxConnections int
+}
+
+// NordRecommendationsURL builds the recommendations API URL for cfg.
+func NordRecommendationsURL(cfg NordConfig) string {
+	return fmt.Sprintf("%s?filters[country_id]=%d&filters[servers_technologies][identifier]=wireguard_udp&limit=%d",
+		nordRecommendationsBase, cfg.CountryID, cfg.MaxConnections*2)
+}
+
+type nordServer struct {
+	Hostname     string `json:"hostname"`
+	Station      string `json:"station"`
+	Status       string `json:"status"`
+	Technologies []struct {
+		Identifier string `json:"identifier"`
+		Metadata   []struct {
+			Name  string `json:"name"`
+			Value string `json:"value"`
+		} `json:"metadata"`
+	} `json:"technologies"`
+}
+
+func (s nordServer) wireGuardPublicKey() string {
+	for _, t := range s.Technologies {
+		if t.Identifier != "wireguard_udp" {
+			continue
+		}
+		for _, m := range t.Metadata {
+			if m.Name == "public_key" {
+				return m.Value
+			}
+		}
+	}
+	return ""
+}
+
+func nordOutbound(tag, station, publicKey, privateKey string) json.RawMessage {
+	raw, _ := json.Marshal(map[string]any{
+		"type":            "wireguard",
+		"tag":             tag,
+		"server":          station,
+		"server_port":     nordWireGuardPort,
+		"local_address":   []string{nordLocalAddress},
+		"private_key":     privateKey,
+		"peer_public_key": publicKey,
+		"mtu":             nordMTU,
+	})
+	return raw
+}
+
+// withPrivateKey returns raw with private_key replaced when it differs.
+func withPrivateKey(raw json.RawMessage, key string) json.RawMessage {
+	var m map[string]any
+	if json.Unmarshal(raw, &m) != nil || m["private_key"] == key {
+		return raw
+	}
+	m["private_key"] = key
+	out, err := json.Marshal(m)
+	if err != nil {
+		return raw
+	}
+	return out
+}
+
+// BuildNordBody builds a sing-box {"outbounds":[...]} document with at most
+// cfg.MaxConnections wireguard outbounds. kept are healthy outbounds from the
+// previous refresh (reused, so their node hash is stable); apiBody is the
+// recommendations response used to fill the remaining slots; deadTags are
+// servers that must not be picked again.
+func BuildNordBody(cfg NordConfig, apiBody []byte, kept []ParsedNode, deadTags map[string]bool) ([]byte, error) {
+	if cfg.PrivateKey == "" {
+		return nil, fmt.Errorf("nordvpn: private key not configured")
+	}
+	var servers []nordServer
+	if err := json.Unmarshal(apiBody, &servers); err != nil {
+		return nil, fmt.Errorf("nordvpn: decode recommendations: %w", err)
+	}
+
+	used := make(map[string]bool)
+	outbounds := make([]json.RawMessage, 0, cfg.MaxConnections)
+	sort.Slice(kept, func(i, j int) bool { return kept[i].Tag < kept[j].Tag })
+	for _, k := range kept {
+		if len(outbounds) >= cfg.MaxConnections {
+			break
+		}
+		used[k.Tag] = true
+		outbounds = append(outbounds, withPrivateKey(k.RawOptions, cfg.PrivateKey))
+	}
+	for _, srv := range servers {
+		if len(outbounds) >= cfg.MaxConnections {
+			break
+		}
+		tag, _, _ := strings.Cut(srv.Hostname, ".")
+		pub := srv.wireGuardPublicKey()
+		if tag == "" || srv.Station == "" || pub == "" || used[tag] || deadTags[tag] {
+			continue
+		}
+		if srv.Status != "" && srv.Status != "online" {
+			continue
+		}
+		used[tag] = true
+		outbounds = append(outbounds, nordOutbound(tag, srv.Station, pub, cfg.PrivateKey))
+	}
+	if len(outbounds) == 0 {
+		return nil, fmt.Errorf("nordvpn: no usable servers returned")
+	}
+	return json.Marshal(map[string]any{"outbounds": outbounds})
+}
