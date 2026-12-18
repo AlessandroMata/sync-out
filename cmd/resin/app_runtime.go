@@ -179,7 +179,7 @@ func (a *resinApp) initTopologyRuntime(engine *state.StateEngine) (*netutil.Retr
 	} else {
 		for _, p := range prefs {
 			if h, err := node.ParseHex(p.NodeHash); err == nil {
-				a.topoRuntime.router.SetNodePref(h, routing.NodePref{Priority: p.Priority, Weight: p.Weight})
+				a.topoRuntime.router.SetNodePref(h, routing.NodePref{Priority: p.Priority, Weight: p.Weight, Tipo: p.Tipo})
 			}
 		}
 	}

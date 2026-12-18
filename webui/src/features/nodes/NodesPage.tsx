@@ -46,6 +46,7 @@ const defaultFilterDraft: NodeFilterDraft = {
   status: "all",
 };
 
+const EGRESS_TIPOS = ["vpn", "datacenter", "residencial", "isp"];
 const PAGE_SIZE_OPTIONS = [20, 50, 100, 200, 500, 1000, 2000, 5000] as const;
 const EMPTY_PLATFORMS: Platform[] = [];
 const NODE_FILTER_ITEM_STYLE: CSSProperties = {
@@ -446,7 +447,7 @@ export function NodesPage() {
   });
 
   const routingMutation = useMutation({
-    mutationFn: async (v: { hash: string; patch: { priority?: number; weight?: number } }) =>
+    mutationFn: async (v: { hash: string; patch: { priority?: number; weight?: number; tipo?: string } }) =>
       updateNodeRouting(v.hash, v.patch),
     onSuccess: async () => {
       await refreshNodes();
@@ -716,6 +717,20 @@ export function NodesPage() {
           title={t("优先级（越小越优先，0-65535）")}
           onSave={(priority) => routingMutation.mutate({ hash: info.row.original.node_hash, patch: { priority } })}
         />
+      ),
+    }),
+    col.accessor("tipo", {
+      header: t("出口类型"),
+      cell: (info) => (
+        <Select
+          value={info.getValue()}
+          aria-label={t("出口类型")}
+          onChange={(event) => routingMutation.mutate({ hash: info.row.original.node_hash, patch: { tipo: event.target.value } })}
+        >
+          {EGRESS_TIPOS.map((v) => (
+            <option key={v} value={v}>{v}</option>
+          ))}
+        </Select>
       ),
     }),
     col.accessor("weight", {

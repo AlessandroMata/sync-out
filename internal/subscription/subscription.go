@@ -128,6 +128,7 @@ type Subscription struct {
 	name                   string
 	enabled                bool
 	defaultRoutingDisabled bool
+	tipo                   string
 	ephemeral              bool
 	incrementalAliveNodes  bool
 	chainProxy             bool
@@ -334,6 +335,19 @@ func (s *Subscription) DefaultRoutingDisabled() bool {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return s.defaultRoutingDisabled
+}
+
+// Tipo returns the explicit egress type ("" = derive from source type).
+func (s *Subscription) Tipo() string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.tipo
+}
+
+func (s *Subscription) SetTipo(v string) {
+	s.mu.Lock()
+	s.tipo = v
+	s.mu.Unlock()
 }
 
 func (s *Subscription) SetDefaultRoutingDisabled(v bool) {

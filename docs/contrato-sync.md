@@ -20,6 +20,12 @@ Outras envs: `SYNC_OUT_PROXY_URL_INTERNO` (padrão `http://sync-out:2260`) e `SY
 - **Candidatos**: nodes saudáveis (circuito fechado, outbound pronto, `egress_ip` conhecido, habilitado), com `priority <= saidas.prioridade_max`
   (se definido), sem bloqueio ativo (node, chave), uso do dia (node, chave) `< teto_diario_por_ip` (0 = sem teto; dia em `America/Sao_Paulo`)
   e vagas livres. Escolha: menor `priority`; pesos iguais → node menos ocupado; pesos diferentes → sorteio por `weight`.
+- **Tipo da saída**: `tipo` ∈ `vpn | datacenter | residencial | isp`. Padrão vem da subscription (campo `tipo`; sem valor: `source_type: nordvpn` → `vpn`,
+  senão `datacenter`) e pode ser sobrescrito por node com `PATCH /api/v1/nodes/{hash} {"tipo": "isp"}` (guardado junto de priority/weight; `""` remove o
+  override; valor inválido → `400`). O `tipo` efetivo aparece em `NodeSummary.tipo`.
+- **`tipos_aceitos`** vem **só da config** (por chave; ausente ou vazio = qualquer tipo). A reserva só considera nodes de tipo aceito; se não houver nenhum
+  no ar do tipo → `409 sem_saida_do_tipo`. Enviar `tipos_aceitos` em `POST /reservas` ou `/reservas/lote` → `400 {"codigo":"campo_nao_aceito","campo":"tipos_aceitos"}`
+  (no lote, o pedido inteiro é recusado).
 - **`mesma_saida: true`**: se a conta já tem reserva (qualquer chave), usa o mesmo node; se não couber → `409 sem_vaga_na_saida`.
 - **Lease**: a reserva cria/força a lease sticky da plataforma `publica` (criada se não existir) para a conta, apontando ao node reservado.
   O proxy com usuário `publica.<conta>` (sem senha) sai por esse node. `DELETE` remove a lease (se a conta ainda tiver outra
@@ -34,10 +40,10 @@ padrao: {vagas_por_ip: 1, teto_diario_por_ip: 500, descanso_minutos: 15, interva
 tribunais:
   - {chave: "8.05:PJE", rotulo: "TJBA-PJe", hosts: ["*.tjba.jus.br"], vagas_por_ip: 2,
      teto_diario_por_ip: 800, descanso_minutos: 15, intervalo_s: 3,
-     saidas: {prioridade_max: 10}}
+     saidas: {prioridade_max: 10}, tipos_aceitos: [residencial, isp]}
 ```
 
-Validação: `chave` ~ `^\d\.\d\d:[A-Z_]+$`; `hosts` como `dominio.tld` ou `*.dominio.tld`; `vagas_por_ip >= 1`; demais números `>= 0`; chaves únicas; campos desconhecidos são rejeitados.
+Validação: `chave` ~ `^\d\.\d\d:[A-Z_]+$`; `hosts` como `dominio.tld` ou `*.dominio.tld`; `vagas_por_ip >= 1`; demais números `>= 0`; chaves únicas; `tipos_aceitos` só com `vpn|datacenter|residencial|isp` (também no `dry_run`); campos desconhecidos são rejeitados.
 
 ## OpenAPI 3
 
@@ -71,16 +77,18 @@ components:
         maquina: {type: string}
         vagas_por_ip: {type: integer}
         intervalo_s: {type: integer}
+        tipo: {$ref: "#/components/schemas/TipoSaida"}
     Conflito:
       type: object
       properties:
-        codigo: {type: string, enum: [sem_vaga, bloqueado, teto_diario, sem_vaga_na_saida]}
+        codigo: {type: string, enum: [sem_vaga, bloqueado, teto_diario, sem_vaga_na_saida, sem_saida_do_tipo]}
         proxima_vaga_em: {type: string, format: date-time, nullable: true}
     Erro:
       type: object
       properties:
-        codigo: {type: string, enum: [invalido, chave_desconhecida, saida_desconhecida, config_invalida, interno]}
+        codigo: {type: string, enum: [invalido, campo_nao_aceito, chave_desconhecida, saida_desconhecida, config_invalida, interno]}
         mensagem: {type: string}
+        campo: {type: string, description: "só em campo_nao_aceito (tipos_aceitos)"}
     ItemLote:
       oneOf:
         - allOf: [{$ref: "#/components/schemas/Reserva"}, {type: object, properties: {ok: {type: boolean, enum: [true]}}}]
@@ -101,6 +109,28 @@ components:
         chave: {type: string}
         ip: {type: string}
         ate: {type: string, format: date-time}
+    TipoSaida: {type: string, enum: [vpn, datacenter, residencial, isp]}
+    Saida:
+      type: object
+      properties:
+        saida: {type: string, description: "id estável \"<subscription>/<tag do node>\""}
+        hash: {type: string}
+        tipo: {$ref: "#/components/schemas/TipoSaida"}
+        provedor: {type: string, description: source_type da subscription}
+        maquina: {type: string, description: env SYNC_OUT_MAQUINA}
+        ip: {type: string, description: egress medido}
+        estado: {type: string, enum: [no_ar, caiu, bloqueado], description: caiu = circuito aberto ou sem egress; bloqueado = bloqueio ativo em alguma chave}
+        desde: {type: string, format: date-time, description: quando entrou no estado atual (só quando há dado)}
+        reservas_ativas: {type: integer}
+        bloqueios:
+          type: array
+          items:
+            type: object
+            properties:
+              chave: {type: string}
+              ate: {type: string, format: date-time}
+              segundos_restantes: {type: integer}
+              motivo: {type: string}
     DiffConfig:
       type: object
       properties:
@@ -123,6 +153,8 @@ components:
             descanso_minutos: {type: integer}
             intervalo_s: {type: integer}
         prioridade_max: {type: integer, nullable: true}
+        tipos_aceitos: {type: array, items: {$ref: "#/components/schemas/TipoSaida"}, description: vazio = qualquer tipo}
+        saidas_elegiveis: {type: integer, description: saídas no ar de tipo aceito e sem bloqueio nesta chave}
         ocupacao:
           type: object
           properties:
@@ -188,6 +220,20 @@ paths:
         - {name: saida, in: path, required: true, schema: {type: string}}
         - {name: chave, in: path, required: true, schema: {type: string}}
       responses: {"204": {description: sempre}}
+  /api/v1/saidas:
+    get:
+      summary: Todas as saídas com tipo, estado, reservas e bloqueios. Escopo central (ou admin).
+      responses:
+        "200": {description: ok, content: {application/json: {schema: {type: object, properties: {items: {type: array, items: {$ref: "#/components/schemas/Saida"}}}}}}}
+  /api/v1/nodes/{hash}:
+    patch:
+      summary: Ajusta priority, weight e tipo do node (token admin).
+      parameters:
+        - {name: hash, in: path, required: true, schema: {type: string}}
+      requestBody: {required: true, content: {application/json: {schema: {type: object, properties: {priority: {type: integer}, weight: {type: integer}, tipo: {$ref: "#/components/schemas/TipoSaida"}}}}}}
+      responses:
+        "200": {description: NodeSummary atualizado (inclui tipo efetivo)}
+        "400": {description: tipo/priority/weight inválido}
   /api/v1/tribunais:
     get:
       summary: Estado por chave. Escopo central.

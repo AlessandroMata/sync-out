@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Resinat/Resin/internal/model"
 	"github.com/Resinat/Resin/internal/node"
 	"github.com/Resinat/Resin/internal/probe"
 	"github.com/Resinat/Resin/internal/state"
@@ -305,7 +306,7 @@ func (s *ControlPlaneService) UpdateNode(hashStr string, patchJSON json.RawMessa
 	if perr != nil {
 		return nil, perr
 	}
-	if verr := patch.validateFields(map[string]bool{"priority": true, "weight": true}, func(f string) string { return "unknown field: " + f }); verr != nil {
+	if verr := patch.validateFields(map[string]bool{"priority": true, "weight": true, "tipo": true}, func(f string) string { return "unknown field: " + f }); verr != nil {
 		return nil, verr
 	}
 	pref := s.Router.NodePref(h)
@@ -325,7 +326,15 @@ func (s *ControlPlaneService) UpdateNode(hashStr string, patchJSON json.RawMessa
 		}
 		pref.Weight = v
 	}
-	if err := s.Engine.UpsertNodeRouting(state.NodeRouting{NodeHash: h.Hex(), Priority: pref.Priority, Weight: pref.Weight}); err != nil {
+	if v, ok, e := patch.optionalString("tipo"); e != nil {
+		return nil, e
+	} else if ok {
+		if v != "" && !model.TipoValido(v) {
+			return nil, invalidArg("tipo: must be vpn, datacenter, residencial or isp")
+		}
+		pref.Tipo = v
+	}
+	if err := s.Engine.UpsertNodeRouting(state.NodeRouting{NodeHash: h.Hex(), Priority: pref.Priority, Weight: pref.Weight, Tipo: pref.Tipo}); err != nil {
 		return nil, internal("persist node routing", err)
 	}
 	s.Router.SetNodePref(h, pref)

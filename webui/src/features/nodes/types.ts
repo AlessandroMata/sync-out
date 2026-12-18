@@ -29,6 +29,7 @@ export type NodeSummary = {
   tx_bytes_per_sec?: number;
   priority: number;
   weight: number;
+  tipo: string;
 };
 
 export type PageResponse<T> = {

@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Resinat/Resin/internal/model"
 	"github.com/Resinat/Resin/internal/node"
 	"github.com/Resinat/Resin/internal/platform"
 	"github.com/Resinat/Resin/internal/subscription"
@@ -399,6 +400,45 @@ func (p *GlobalNodePool) ResolveNodeDisplayTag(hash node.Hash) string {
 		return tag
 	}
 	return ""
+}
+
+// ResolveNodeSubscription returns the subscription holding the node (enabled
+// holders first, then earliest-created), or nil when none is resolvable.
+func (p *GlobalNodePool) ResolveNodeSubscription(hash node.Hash) *subscription.Subscription {
+	if p.subLookup == nil {
+		return nil
+	}
+	entry, ok := p.GetEntry(hash)
+	if !ok || entry == nil {
+		return nil
+	}
+	var best *subscription.Subscription
+	for _, id := range entry.SubscriptionIDs() {
+		sub := p.subLookup(id)
+		if sub == nil {
+			continue
+		}
+		if m, ok := sub.ManagedNodes().LoadNode(hash); !ok || m.Evicted {
+			continue
+		}
+		if best == nil || (sub.Enabled() && !best.Enabled()) ||
+			(sub.Enabled() == best.Enabled() && (sub.CreatedAtNs < best.CreatedAtNs || (sub.CreatedAtNs == best.CreatedAtNs && sub.ID < best.ID))) {
+			best = sub
+		}
+	}
+	return best
+}
+
+// NodeTipo is the effective egress type: per-node override, else the holder
+// subscription's type (see model.TipoPadrao), else datacenter.
+func (p *GlobalNodePool) NodeTipo(override string, hash node.Hash) string {
+	if override != "" {
+		return override
+	}
+	if sub := p.ResolveNodeSubscription(hash); sub != nil {
+		return model.TipoPadrao(sub.Tipo(), sub.SourceType())
+	}
+	return model.TipoDatacenter
 }
 
 // IsNodeDisabled reports whether a node is disabled by subscription state:

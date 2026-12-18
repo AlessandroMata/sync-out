@@ -18,6 +18,7 @@ const (
 type NodePref struct {
 	Priority int
 	Weight   int
+	Tipo     string // override; "" = herda da subscription
 }
 
 // SetNodePref stores the preference for a node (defaults are stored as-is).

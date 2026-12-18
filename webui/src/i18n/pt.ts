@@ -138,6 +138,8 @@ Observação: depois de ativada, requisições sem informações de autenticaç�
   "账号": "Conta",
   "代理": "Proxy",
   "代理类型": "Tipo de proxy",
+  "出口类型": "Tipo de saída",
+  "默认（按来源类型）": "Padrão (conforme a origem)",
   "网络": "Rede",
   "网络状态": "Status da rede",
   "HTTP 状态": "Status HTTP",

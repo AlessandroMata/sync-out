@@ -42,6 +42,7 @@ type SubscriptionResponse struct {
 	EphemeralNodeEvictDelay string `json:"ephemeral_node_evict_delay"`
 	Enabled                 bool   `json:"enabled"`
 	DefaultRoutingDisabled  bool   `json:"default_routing_disabled"`
+	Tipo                    string `json:"tipo"`
 	CreatedAt               string `json:"created_at"`
 	LastChecked             string `json:"last_checked,omitempty"`
 	LastUpdated             string `json:"last_updated,omitempty"`
@@ -92,6 +93,7 @@ func (s *ControlPlaneService) subToResponse(sub *subscription.Subscription) Subs
 		EphemeralNodeEvictDelay: time.Duration(sub.EphemeralNodeEvictDelayNs()).String(),
 		Enabled:                 sub.Enabled(),
 		DefaultRoutingDisabled:  sub.DefaultRoutingDisabled(),
+		Tipo:                    model.TipoPadrao(sub.Tipo(), sub.SourceType()),
 		CreatedAt:               time.Unix(0, sub.CreatedAtNs).UTC().Format(time.RFC3339Nano),
 	}
 	if lc := sub.LastCheckedNs.Load(); lc > 0 {
@@ -142,6 +144,7 @@ type CreateSubscriptionRequest struct {
 	UpdateInterval          *string `json:"update_interval"`
 	Enabled                 *bool   `json:"enabled"`
 	DefaultRoutingDisabled  *bool   `json:"default_routing_disabled"`
+	Tipo                    *string `json:"tipo"`
 	Ephemeral               *bool   `json:"ephemeral"`
 	IncrementalAliveNodes   *bool   `json:"incremental_alive_nodes"`
 	ChainProxy              *bool   `json:"chain_proxy"`
@@ -260,6 +263,13 @@ func (s *ControlPlaneService) CreateSubscription(req CreateSubscriptionRequest) 
 	if req.DefaultRoutingDisabled != nil {
 		defaultRoutingDisabled = *req.DefaultRoutingDisabled
 	}
+	tipo := ""
+	if req.Tipo != nil {
+		tipo = *req.Tipo
+		if tipo != "" && !model.TipoValido(tipo) {
+			return nil, invalidArg("tipo: must be vpn, datacenter, residencial or isp")
+		}
+	}
 	ephemeral := false
 	if req.Ephemeral != nil {
 		ephemeral = *req.Ephemeral
@@ -305,6 +315,7 @@ func (s *ControlPlaneService) CreateSubscription(req CreateSubscriptionRequest) 
 		UpdateIntervalNs:          int64(updateInterval),
 		Enabled:                   enabled,
 		DefaultRoutingDisabled:    defaultRoutingDisabled,
+		Tipo:                      tipo,
 		Ephemeral:                 ephemeral,
 		IncrementalAliveNodes:     incrementalAliveNodes,
 		ChainProxy:                chainProxy,
@@ -324,6 +335,7 @@ func (s *ControlPlaneService) CreateSubscription(req CreateSubscriptionRequest) 
 	sub.SetNord(nord)
 	sub.SetIncrementalAliveNodes(incrementalAliveNodes)
 	sub.SetDefaultRoutingDisabled(defaultRoutingDisabled)
+	sub.SetTipo(tipo)
 	sub.SetChainConfig(chainProxy, chainRelay)
 	sub.SetEphemeralNodeEvictDelayNs(int64(ephemeralNodeEvictDelay))
 	sub.CreatedAtNs = now
@@ -511,6 +523,16 @@ func (s *ControlPlaneService) updateSubscriptionLocked(sub *subscription.Subscri
 		newDefaultRoutingDisabled = b
 	}
 
+	newTipo := sub.Tipo()
+	if v, ok, err := patch.optionalString("tipo"); err != nil {
+		return nil, err
+	} else if ok {
+		if v != "" && !model.TipoValido(v) {
+			return nil, invalidArg("tipo: must be vpn, datacenter, residencial or isp")
+		}
+		newTipo = v
+	}
+
 	newEphemeral := sub.Ephemeral()
 	if b, ok, err := patch.optionalBool("ephemeral"); err != nil {
 		return nil, err
@@ -563,6 +585,7 @@ func (s *ControlPlaneService) updateSubscriptionLocked(sub *subscription.Subscri
 		UpdateIntervalNs:          newInterval,
 		Enabled:                   newEnabled,
 		DefaultRoutingDisabled:    newDefaultRoutingDisabled,
+		Tipo:                      newTipo,
 		Ephemeral:                 newEphemeral,
 		IncrementalAliveNodes:     newIncrementalAliveNodes,
 		ChainProxy:                newChainProxy,
@@ -593,6 +616,7 @@ func (s *ControlPlaneService) updateSubscriptionLocked(sub *subscription.Subscri
 	sub.SetName(newName)
 	sub.SetEnabled(newEnabled)
 	sub.SetDefaultRoutingDisabled(newDefaultRoutingDisabled)
+	sub.SetTipo(newTipo)
 	sub.SetEphemeralNodeEvictDelayNs(newEphemeralNodeEvictDelay)
 	sub.UpdatedAtNs = now
 

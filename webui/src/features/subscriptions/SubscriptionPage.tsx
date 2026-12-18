@@ -71,6 +71,7 @@ const subscriptionCreateSchema = z.object({
   ephemeral: z.boolean(),
   incremental_alive_nodes: z.boolean(),
   default_routing_disabled: z.boolean(),
+  tipo: z.string(),
   chain_mode: z.enum(["off", "relay", "landing"]),
 }).superRefine((value, ctx) => {
   const url = value.url.trim();
@@ -185,6 +186,7 @@ function subscriptionToEditForm(subscription: Subscription): SubscriptionEditFor
     ephemeral: subscription.ephemeral,
     incremental_alive_nodes: subscription.incremental_alive_nodes,
     default_routing_disabled: subscription.default_routing_disabled,
+    tipo: subscription.tipo,
     chain_mode: subscriptionChainMode(subscription),
   };
 }
@@ -342,6 +344,7 @@ export function SubscriptionPage() {
       ephemeral: false,
       incremental_alive_nodes: false,
       default_routing_disabled: false,
+      tipo: "",
       chain_mode: "off",
     },
   });
@@ -377,6 +380,7 @@ export function SubscriptionPage() {
       ephemeral: false,
       incremental_alive_nodes: false,
       default_routing_disabled: false,
+      tipo: "",
       chain_mode: "off",
     },
   });
@@ -451,6 +455,7 @@ export function SubscriptionPage() {
         ephemeral: false,
         incremental_alive_nodes: false,
         default_routing_disabled: false,
+        tipo: "",
         chain_mode: "off",
       });
       showToast("success", t("订阅 {{name}} 创建成功", { name: created.name }));
@@ -474,6 +479,7 @@ export function SubscriptionPage() {
         ephemeral: formData.ephemeral,
         incremental_alive_nodes: formData.incremental_alive_nodes,
         default_routing_disabled: formData.default_routing_disabled,
+        tipo: formData.tipo,
         chain_proxy: formData.chain_mode === "landing",
         chain_relay: formData.chain_mode === "relay",
         ...(formData.source_type === "nordvpn"
@@ -634,6 +640,7 @@ export function SubscriptionPage() {
       ephemeral: values.ephemeral,
       incremental_alive_nodes: values.incremental_alive_nodes,
       default_routing_disabled: values.default_routing_disabled,
+      tipo: values.tipo,
       chain_proxy: values.chain_mode === "landing",
       chain_relay: values.chain_mode === "relay",
       ...(values.source_type === "nordvpn"
@@ -1198,6 +1205,23 @@ export function SubscriptionPage() {
                     </div>
 
                     <div className="field-group">
+
+                      <label className="field-label" htmlFor="edit-sub-tipo">{t("出口类型")}</label>
+
+                      <Select id="edit-sub-tipo" {...editForm.register("tipo")}>
+
+                        {["vpn", "datacenter", "residencial", "isp"].map((v) => (
+
+                          <option key={v} value={v}>{v}</option>
+
+                        ))}
+
+                      </Select>
+
+                    </div>
+
+
+                    <div className="field-group">
                       <label className="field-label field-label-with-info" htmlFor="edit-sub-chain-mode">
                         <span>{t("链式代理")}</span>
                         <span
@@ -1476,6 +1500,25 @@ export function SubscriptionPage() {
                   </label>
                   <Switch id="create-sub-default-routing-disabled" {...createForm.register("default_routing_disabled")} />
                 </div>
+
+                <div className="field-group">
+
+                  <label className="field-label" htmlFor="create-sub-tipo">{t("出口类型")}</label>
+
+                  <Select id="create-sub-tipo" {...createForm.register("tipo")}>
+
+                    <option value="">{t("默认（按来源类型）")}</option>
+
+                    {["vpn", "datacenter", "residencial", "isp"].map((v) => (
+
+                      <option key={v} value={v}>{v}</option>
+
+                    ))}
+
+                  </Select>
+
+                </div>
+
 
                 <div className="field-group">
                   <label className="field-label field-label-with-info" htmlFor="create-sub-chain-mode">

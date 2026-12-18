@@ -31,14 +31,22 @@ func (b *ReservasBackend) Nodes() []reservas.NodeInfo {
 	b.cp.Pool.Range(func(h node.Hash, e *node.NodeEntry) bool {
 		ip := e.GetEgressIP()
 		pref := b.cp.Router.NodePref(h)
-		out = append(out, reservas.NodeInfo{
+		ni := reservas.NodeInfo{
 			Hash:     h.Hex(),
 			Tag:      b.cp.Pool.ResolveNodeDisplayTag(h),
 			IP:       ip.String(),
 			Healthy:  e.IsHealthy() && ip.IsValid() && !b.cp.Pool.IsNodeDisabled(h),
 			Priority: pref.Priority,
 			Weight:   pref.Weight,
-		})
+			Tipo:     b.cp.Pool.NodeTipo(pref.Tipo, h),
+		}
+		if sub := b.cp.Pool.ResolveNodeSubscription(h); sub != nil {
+			ni.Provedor = sub.SourceType()
+		}
+		if ns := e.CircuitOpenSince.Load(); ns != 0 {
+			ni.Desde = time.Unix(0, ns)
+		}
+		out = append(out, ni)
 		return true
 	})
 	return out

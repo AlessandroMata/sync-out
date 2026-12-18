@@ -9,8 +9,10 @@ import (
 	"io"
 	"reflect"
 	"regexp"
+	"slices"
 	"sort"
 
+	"github.com/Resinat/Resin/internal/model"
 	"gopkg.in/yaml.v3"
 )
 
@@ -38,6 +40,7 @@ type Tribunal struct {
 	DescansoMinutos *int     `yaml:"descanso_minutos"`
 	IntervaloS      *int     `yaml:"intervalo_s"`
 	Saidas          *Saidas  `yaml:"saidas"`
+	TiposAceitos    []string `yaml:"tipos_aceitos"`
 }
 
 // Config is the YAML document.
@@ -53,6 +56,7 @@ type Efetivo struct {
 	Hosts         []string
 	Limites       Limites
 	PrioridadeMax *int
+	TiposAceitos  []string // vazio = qualquer tipo
 }
 
 // DefaultLimites are the built-in "padrao" values.
@@ -111,6 +115,11 @@ func (c Config) validate() error {
 		if t.Saidas != nil && t.Saidas.PrioridadeMax != nil && *t.Saidas.PrioridadeMax < 0 {
 			return fmt.Errorf("%ssaidas.prioridade_max: deve ser >= 0", p)
 		}
+		for _, ta := range t.TiposAceitos {
+			if !model.TipoValido(ta) {
+				return fmt.Errorf("%stipos_aceitos: %q inválido (use vpn, datacenter, residencial ou isp)", p, ta)
+			}
+		}
 		if err := checkLimites(p, c.efetivo(t).Limites); err != nil {
 			return err
 		}
@@ -132,11 +141,16 @@ func (c Config) efetivo(t Tribunal) Efetivo {
 	if t.IntervaloS != nil {
 		l.IntervaloS = *t.IntervaloS
 	}
-	e := Efetivo{Chave: t.Chave, Rotulo: t.Rotulo, Hosts: t.Hosts, Limites: l}
+	e := Efetivo{Chave: t.Chave, Rotulo: t.Rotulo, Hosts: t.Hosts, Limites: l, TiposAceitos: t.TiposAceitos}
 	if t.Saidas != nil {
 		e.PrioridadeMax = t.Saidas.PrioridadeMax
 	}
 	return e
+}
+
+// aceita reports whether a node of type t may serve this tribunal.
+func (e Efetivo) aceita(t string) bool {
+	return len(e.TiposAceitos) == 0 || slices.Contains(e.TiposAceitos, t)
 }
 
 // Efetivos returns all tribunais with resolved limits, in document order.

@@ -618,6 +618,8 @@ Note: Once enabled, requests without authentication information are rejected ins
   "触发出口探测": "Trigger egress probe",
   "重连": "Reconnect",
   "优先级": "Priority",
+  "出口类型": "Egress type",
+  "默认（按来源类型）": "Default (by source type)",
   "权重": "Weight",
   "优先级（越小越优先，0-65535）": "Priority (lower is preferred, 0-65535)",
   "权重（同优先级内按比例分配，1-1000）": "Weight (share within the same priority, 1-1000)",

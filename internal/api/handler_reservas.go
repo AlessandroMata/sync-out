@@ -99,6 +99,12 @@ func RegisterReservasRoutes(mux *http.ServeMux, m *reservas.Manager, tok ScopedT
 			WriteError(w, http.StatusBadRequest, "INVALID_ARGUMENT", err.Error())
 			return
 		}
+		for _, p := range ps {
+			if e := p.Recusado(); e != nil {
+				writeReservasErr(w, e)
+				return
+			}
+		}
 		out := make([]itemLote, 0, len(ps))
 		for _, p := range ps {
 			res, err := m.Reservar(p)
@@ -146,6 +152,10 @@ func RegisterReservasRoutes(mux *http.ServeMux, m *reservas.Manager, tok ScopedT
 		WriteJSON(w, http.StatusOK, m.Status())
 	})
 
+	central("GET /api/v1/saidas", func(w http.ResponseWriter, _ *http.Request) {
+		WriteJSON(w, http.StatusOK, map[string]any{"items": m.Saidas()})
+	})
+
 	deploy := func(pattern string, h http.HandlerFunc) { sub.Handle(pattern, tok.scoped(scopeDeploy, h)) }
 
 	deploy("GET /api/v1/tribunais/config", func(w http.ResponseWriter, _ *http.Request) {
@@ -172,7 +182,7 @@ func RegisterReservasRoutes(mux *http.ServeMux, m *reservas.Manager, tok ScopedT
 	for _, p := range []string{
 		"POST /api/v1/reservas", "POST /api/v1/reservas/lote", "DELETE /api/v1/reservas/{chave}/{conta}",
 		"POST /api/v1/bloqueios", "DELETE /api/v1/bloqueios/{saida}/{chave}",
-		"GET /api/v1/tribunais", "GET /api/v1/tribunais/config", "PUT /api/v1/tribunais/config",
+		"GET /api/v1/tribunais", "GET /api/v1/saidas", "GET /api/v1/tribunais/config", "PUT /api/v1/tribunais/config",
 	} {
 		mux.Handle(p, h)
 	}

@@ -108,7 +108,7 @@ export async function probeEgress(hash: string): Promise<EgressProbeResult> {
 
 export async function updateNodeRouting(
   hash: string,
-  patch: { priority?: number; weight?: number },
+  patch: { priority?: number; weight?: number; tipo?: string },
 ): Promise<NodeSummary> {
   const data = await apiRequest<ApiNodeSummary>(`${basePath}/${hash}`, {
     method: "PATCH",

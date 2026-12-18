@@ -2,11 +2,13 @@ package reservas
 
 import (
 	"context"
+	"encoding/json"
 	"log"
 	"math/rand/v2"
 	"net/url"
 	"os"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -22,6 +24,9 @@ type NodeInfo struct {
 	Healthy  bool // outbound ready, circuit closed, egress IP known, enabled
 	Priority int
 	Weight   int
+	Tipo     string
+	Provedor string    // source_type da subscription
+	Desde    time.Time // circuito aberto desde (zero = sem dado)
 }
 
 // Backend is the node pool / router side.
@@ -67,6 +72,7 @@ type Erro struct {
 	Codigo        string  `json:"codigo"`
 	Mensagem      string  `json:"mensagem,omitempty"`
 	ProximaVagaEm *string `json:"proxima_vaga_em,omitempty"`
+	Campo         string  `json:"campo,omitempty"`
 }
 
 func (e *Erro) Error() string { return e.Codigo + ": " + e.Mensagem }
@@ -81,6 +87,18 @@ type Pedido struct {
 	Conta       string `json:"conta"`
 	TTLSegundos int    `json:"ttl_segundos"`
 	MesmaSaida  bool   `json:"mesma_saida"`
+	// TiposAceitos só existe para ser recusado: a fonte única é a config.
+	TiposAceitos json.RawMessage `json:"tipos_aceitos,omitempty"`
+}
+
+// Recusado devolve o erro 400 campo_nao_aceito quando o pedido traz tipos_aceitos.
+func (p Pedido) Recusado() *Erro {
+	if len(p.TiposAceitos) == 0 {
+		return nil
+	}
+	e := erro(400, "campo_nao_aceito", "tipos_aceitos vem só da config (PUT /tribunais/config)")
+	e.Campo = "tipos_aceitos"
+	return e
 }
 
 // Reserva is the 201 body.
@@ -95,14 +113,15 @@ type Reserva struct {
 	Maquina    string `json:"maquina"`
 	VagasPorIP int    `json:"vagas_por_ip"`
 	IntervaloS int    `json:"intervalo_s"`
+	Tipo       string `json:"tipo"`
 }
 
 type rkey struct{ chave, conta string }
 type bkey struct{ node, chave string }
 
 type reserva struct {
-	chave, conta, node, tag, ip string
-	expira                      time.Time
+	chave, conta, node, tag, ip, tipo string
+	expira                            time.Time
 }
 
 // Manager holds reservations (memory), blocks and daily usage (persisted).
@@ -325,7 +344,7 @@ func (m *Manager) proxyURL(conta string) string {
 func (m *Manager) resposta(r *reserva, ef Efetivo) *Reserva {
 	return &Reserva{Chave: r.chave, Conta: r.conta, Saida: r.node, SaidaTag: r.tag, IP: r.ip,
 		ExpiraEm: r.expira.UTC().Format(time.RFC3339), ProxyURL: m.proxyURL(r.conta), Maquina: m.opt.Maquina,
-		VagasPorIP: ef.Limites.VagasPorIP, IntervaloS: ef.Limites.IntervaloS}
+		VagasPorIP: ef.Limites.VagasPorIP, IntervaloS: ef.Limites.IntervaloS, Tipo: r.tipo}
 }
 
 func rfc(t time.Time) *string {
@@ -347,6 +366,9 @@ func (m *Manager) Reservar(p Pedido) (*Reserva, error) {
 	if !ok {
 		return nil, erro(404, "chave_desconhecida", "chave não configurada: "+p.Chave)
 	}
+	if e := p.Recusado(); e != nil {
+		return nil, e
+	}
 	if p.Conta == "" || p.TTLSegundos <= 0 {
 		return nil, erro(400, "invalido", "conta e ttl_segundos (>0) são obrigatórios")
 	}
@@ -360,7 +382,7 @@ func (m *Manager) Reservar(p Pedido) (*Reserva, error) {
 	k := rkey{p.Chave, p.Conta}
 	if cur := m.res[k]; cur != nil {
 		n, ok := byHash[cur.node]
-		if _, blk := m.bloqueado(cur.node, p.Chave, now); ok && n.Healthy && !blk {
+		if _, blk := m.bloqueado(cur.node, p.Chave, now); ok && n.Healthy && !blk && ef.aceita(n.Tipo) {
 			if err := m.be.SetLease(cur.conta, cur.node, cur.ip, exp); err != nil {
 				return nil, erro(500, "interno", err.Error())
 			}
@@ -386,8 +408,13 @@ func (m *Manager) Reservar(p Pedido) (*Reserva, error) {
 	occ, soon := m.ocupacao(p.Chave)
 	var livres []NodeInfo
 	var pior *motivo
+	doTipo := 0
 	for _, n := range nodes {
-		if !n.Healthy || (ef.PrioridadeMax != nil && n.Priority > *ef.PrioridadeMax) || (only != "" && n.Hash != only) {
+		if !n.Healthy || !ef.aceita(n.Tipo) || (ef.PrioridadeMax != nil && n.Priority > *ef.PrioridadeMax) {
+			continue
+		}
+		doTipo++
+		if only != "" && n.Hash != only {
 			continue
 		}
 		if ok, mt := m.avaliar(ef, n, occ, soon, now); ok {
@@ -395,6 +422,9 @@ func (m *Manager) Reservar(p Pedido) (*Reserva, error) {
 		} else if pior == nil || mt.quando.Before(pior.quando) {
 			pior = &mt
 		}
+	}
+	if doTipo == 0 && len(ef.TiposAceitos) > 0 {
+		return nil, erro(409, "sem_saida_do_tipo", "nenhuma saída no ar dos tipos aceitos: "+strings.Join(ef.TiposAceitos, ", "))
 	}
 	if len(livres) == 0 {
 		e := erro(409, "sem_vaga", "")
@@ -408,7 +438,7 @@ func (m *Manager) Reservar(p Pedido) (*Reserva, error) {
 	}
 
 	n := escolher(livres, occ)
-	r := &reserva{chave: p.Chave, conta: p.Conta, node: n.Hash, tag: n.Tag, ip: n.IP, expira: exp}
+	r := &reserva{chave: p.Chave, conta: p.Conta, node: n.Hash, tag: n.Tag, ip: n.IP, tipo: n.Tipo, expira: exp}
 	if err := m.be.SetLease(r.conta, r.node, r.ip, exp); err != nil {
 		return nil, erro(500, "interno", err.Error())
 	}
@@ -554,12 +584,14 @@ type StatusReserva struct {
 }
 
 type StatusTribunal struct {
-	Chave         string   `json:"chave"`
-	Rotulo        string   `json:"rotulo"`
-	Hosts         []string `json:"hosts"`
-	Limites       Limites  `json:"limites"`
-	PrioridadeMax *int     `json:"prioridade_max,omitempty"`
-	Ocupacao      struct {
+	Chave           string   `json:"chave"`
+	Rotulo          string   `json:"rotulo"`
+	Hosts           []string `json:"hosts"`
+	Limites         Limites  `json:"limites"`
+	PrioridadeMax   *int     `json:"prioridade_max,omitempty"`
+	TiposAceitos    []string `json:"tipos_aceitos"`
+	SaidasElegiveis int      `json:"saidas_elegiveis"`
+	Ocupacao        struct {
 		Ativas int `json:"ativas"`
 		Total  int `json:"total"`
 	} `json:"ocupacao"`
@@ -582,8 +614,12 @@ func (m *Manager) Status() []StatusTribunal {
 	out := []StatusTribunal{}
 	for _, ef := range m.cfg.Efetivos() {
 		st := StatusTribunal{Chave: ef.Chave, Rotulo: ef.Rotulo, Hosts: ef.Hosts, Limites: ef.Limites, PrioridadeMax: ef.PrioridadeMax,
-			UsoDiario: []StatusUso{}, Bloqueios: []StatusBloqueio{}, Reservas: []StatusReserva{}}
+			TiposAceitos: append([]string{}, ef.TiposAceitos...),
+			UsoDiario:    []StatusUso{}, Bloqueios: []StatusBloqueio{}, Reservas: []StatusReserva{}}
 		for _, n := range nodes {
+			if _, blk := m.bloqueado(n.Hash, ef.Chave, now); n.Healthy && ef.aceita(n.Tipo) && !blk {
+				st.SaidasElegiveis++
+			}
 			if n.Healthy && (ef.PrioridadeMax == nil || n.Priority <= *ef.PrioridadeMax) {
 				st.Ocupacao.Total += ef.Limites.VagasPorIP
 			}
@@ -621,4 +657,63 @@ func (m *Manager) SetClock(now func() time.Time) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.now = now
+}
+
+// --- GET /saidas ---
+
+type SaidaBloqueio struct {
+	Chave             string `json:"chave"`
+	Ate               string `json:"ate"`
+	SegundosRestantes int    `json:"segundos_restantes"`
+	Motivo            string `json:"motivo"`
+}
+
+// Saida is one egress as seen by the Sync central.
+type Saida struct {
+	Saida          string          `json:"saida"` // "<subscription>/<tag>" (id estável)
+	Hash           string          `json:"hash"`
+	Tipo           string          `json:"tipo"`
+	Provedor       string          `json:"provedor"`
+	Maquina        string          `json:"maquina"`
+	IP             string          `json:"ip"`
+	Estado         string          `json:"estado"` // no_ar | caiu | bloqueado
+	Desde          *string         `json:"desde,omitempty"`
+	ReservasAtivas int             `json:"reservas_ativas"`
+	Bloqueios      []SaidaBloqueio `json:"bloqueios"`
+}
+
+// Saidas lists every egress with state, active reservations and blocks.
+func (m *Manager) Saidas() []Saida {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	now := m.now()
+	m.limpar(now)
+	ativas := map[string]int{}
+	for _, r := range m.res {
+		ativas[r.node]++
+	}
+	blocks := map[string][]SaidaBloqueio{}
+	for k, b := range m.bloq {
+		ate := time.Unix(0, b.AteNs)
+		blocks[k.node] = append(blocks[k.node], SaidaBloqueio{k.chave, ate.UTC().Format(time.RFC3339), int(ate.Sub(now).Seconds()), b.Motivo})
+	}
+	out := []Saida{}
+	for _, n := range m.be.Nodes() {
+		bl := blocks[n.Hash]
+		if bl == nil {
+			bl = []SaidaBloqueio{}
+		}
+		sort.Slice(bl, func(i, j int) bool { return bl[i].Chave < bl[j].Chave })
+		s := Saida{Saida: n.Tag, Hash: n.Hash, Tipo: n.Tipo, Provedor: n.Provedor, Maquina: m.opt.Maquina, IP: n.IP,
+			Estado: "no_ar", ReservasAtivas: ativas[n.Hash], Bloqueios: bl}
+		switch {
+		case !n.Healthy:
+			s.Estado, s.Desde = "caiu", rfc(n.Desde)
+		case len(bl) > 0:
+			s.Estado = "bloqueado"
+		}
+		out = append(out, s)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Saida < out[j].Saida })
+	return out
 }

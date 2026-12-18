@@ -17,6 +17,7 @@ export type Subscription = {
   ephemeral_node_evict_delay: string;
   enabled: boolean;
   default_routing_disabled: boolean;
+  tipo: string;
   created_at: string;
   last_checked?: string;
   last_updated?: string;
@@ -41,6 +42,7 @@ export type SubscriptionCreateInput = {
   update_interval?: string;
   enabled?: boolean;
   default_routing_disabled?: boolean;
+  tipo?: string;
   ephemeral?: boolean;
   incremental_alive_nodes?: boolean;
   chain_proxy?: boolean;
@@ -58,6 +60,7 @@ export type SubscriptionUpdateInput = {
   update_interval?: string;
   enabled?: boolean;
   default_routing_disabled?: boolean;
+  tipo?: string;
   ephemeral?: boolean;
   incremental_alive_nodes?: boolean;
   chain_proxy?: boolean;

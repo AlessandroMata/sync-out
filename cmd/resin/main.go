@@ -378,6 +378,7 @@ func bootstrapTopology(
 		sub.SetNord(subscription.NordConfig{PrivateKey: ms.NordPrivateKey, CountryID: ms.NordCountryID, MaxConnections: ms.NordMaxConnections})
 		sub.SetIncrementalAliveNodes(ms.IncrementalAliveNodes)
 		sub.SetDefaultRoutingDisabled(ms.DefaultRoutingDisabled)
+		sub.SetTipo(ms.Tipo)
 		sub.SetChainConfig(ms.ChainProxy, ms.ChainRelay)
 		sub.SetEphemeralNodeEvictDelayNs(ms.EphemeralNodeEvictDelayNs)
 		sub.CreatedAtNs = ms.CreatedAtNs
