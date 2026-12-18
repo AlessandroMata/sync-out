@@ -3,6 +3,7 @@ package topology
 import (
 	"context"
 	"log"
+	"os"
 	"runtime"
 	"sync"
 	"time"
@@ -205,6 +206,12 @@ func (s *SubscriptionScheduler) UpdateSubscription(sub *subscription.Subscriptio
 	)
 	if attemptSourceType == subscription.SourceTypeLocal {
 		body = []byte(attemptContent)
+	} else if attemptSourceType == subscription.SourceTypeNordVPN {
+		body, err = s.buildNordBody(sub)
+		if err != nil {
+			s.handleUpdateFailure(sub, attemptStartedNs, attemptSeq, attemptConfigVersion, "fetch", err)
+			return
+		}
 	} else {
 		body, err = s.Fetcher(attemptURL)
 		if err != nil {
@@ -462,4 +469,44 @@ func (s *SubscriptionScheduler) RenameSubscription(sub *subscription.Subscriptio
 
 func (s *SubscriptionScheduler) fetchViaDownloader(url string) ([]byte, error) {
 	return s.downloader.Download(s.downloadCtx, url)
+}
+
+// buildNordBody fetches NordVPN recommendations and builds the outbound list.
+// Healthy nodes from the previous refresh are kept; nodes whose circuit has
+// been open longer than NordDeadAfter (or that were evicted) are replaced by
+// other recommended servers, up to MaxConnections.
+func (s *SubscriptionScheduler) buildNordBody(sub *subscription.Subscription) ([]byte, error) {
+	cfg := sub.Nord()
+	if cfg.PrivateKey == "" {
+		cfg.PrivateKey = os.Getenv(subscription.NordPrivateKeyEnv)
+	}
+	if cfg.MaxConnections < 1 {
+		cfg.MaxConnections = subscription.NordDefaultMaxConnections
+	}
+	api, err := s.Fetcher(subscription.NordRecommendationsURL(cfg))
+	if err != nil {
+		return nil, err
+	}
+
+	var kept []subscription.ParsedNode
+	dead := make(map[string]bool)
+	now := time.Now().UnixNano()
+	sub.ManagedNodes().RangeNodes(func(h node.Hash, mn subscription.ManagedNode) bool {
+		if len(mn.Tags) == 0 {
+			return true
+		}
+		tag := mn.Tags[0]
+		entry, ok := s.pool.GetEntry(h)
+		switch {
+		case mn.Evicted:
+			dead[tag] = true
+		case !ok || len(entry.RawOptions) == 0:
+		case entry.CircuitOpenSince.Load() != 0 && now-entry.CircuitOpenSince.Load() > int64(subscription.NordDeadAfter):
+			dead[tag] = true
+		default:
+			kept = append(kept, subscription.ParsedNode{Tag: tag, RawOptions: entry.RawOptions})
+		}
+		return true
+	})
+	return subscription.BuildNordBody(cfg, api, kept, dead)
 }

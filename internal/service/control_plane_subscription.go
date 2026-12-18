@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"strings"
 	"time"
 
@@ -22,11 +23,15 @@ import (
 
 // SubscriptionResponse is the API response for a subscription.
 type SubscriptionResponse struct {
-	ID                      string `json:"id"`
-	Name                    string `json:"name"`
-	SourceType              string `json:"source_type"`
-	URL                     string `json:"url"`
-	Content                 string `json:"content"`
+	ID         string `json:"id"`
+	Name       string `json:"name"`
+	SourceType string `json:"source_type"`
+	URL        string `json:"url"`
+	Content    string `json:"content"`
+	// Nord fields: the private key is never returned, only whether it is set.
+	PrivateKeyConfigured    bool   `json:"private_key_configured"`
+	CountryID               int    `json:"country_id"`
+	MaxConnections          int    `json:"max_connections"`
 	UpdateInterval          string `json:"update_interval"`
 	NodeCount               int    `json:"node_count"`
 	HealthyNodeCount        int    `json:"healthy_node_count"`
@@ -67,7 +72,11 @@ func (s *ControlPlaneService) subToResponse(sub *subscription.Subscription) Subs
 		})
 	}
 
+	nord := sub.Nord()
 	resp := SubscriptionResponse{
+		PrivateKeyConfigured:    nord.PrivateKey != "",
+		CountryID:               nord.CountryID,
+		MaxConnections:          nord.MaxConnections,
 		ID:                      sub.ID,
 		Name:                    sub.Name(),
 		SourceType:              sub.SourceType(),
@@ -127,6 +136,9 @@ type CreateSubscriptionRequest struct {
 	SourceType              *string `json:"source_type"`
 	URL                     *string `json:"url"`
 	Content                 *string `json:"content"`
+	PrivateKey              *string `json:"private_key"`
+	CountryID               *int    `json:"country_id"`
+	MaxConnections          *int    `json:"max_connections"`
 	UpdateInterval          *string `json:"update_interval"`
 	Enabled                 *bool   `json:"enabled"`
 	DefaultRoutingDisabled  *bool   `json:"default_routing_disabled"`
@@ -135,6 +147,33 @@ type CreateSubscriptionRequest struct {
 	ChainProxy              *bool   `json:"chain_proxy"`
 	ChainRelay              *bool   `json:"chain_relay"`
 	EphemeralNodeEvictDelay *string `json:"ephemeral_node_evict_delay"`
+}
+
+// buildNordConfig applies optional overrides on base and validates the result.
+// A nil/empty private key keeps the current one (it can also come from env).
+func buildNordConfig(base subscription.NordConfig, key *string, country, maxConns *int) (subscription.NordConfig, *ServiceError) {
+	if key != nil && strings.TrimSpace(*key) != "" {
+		base.PrivateKey = strings.TrimSpace(*key)
+	}
+	if country != nil {
+		base.CountryID = *country
+	}
+	if maxConns != nil {
+		base.MaxConnections = *maxConns
+	}
+	if base.MaxConnections == 0 {
+		base.MaxConnections = subscription.NordDefaultMaxConnections
+	}
+	if base.PrivateKey == "" && os.Getenv(subscription.NordPrivateKeyEnv) == "" {
+		return base, invalidArg("private_key is required for nordvpn subscription")
+	}
+	if base.CountryID <= 0 {
+		return base, invalidArg("country_id: must be a positive integer")
+	}
+	if base.MaxConnections < 1 || base.MaxConnections > subscription.NordMaxConnectionsLimit {
+		return base, invalidArg("max_connections: must be between 1 and 10")
+	}
+	return base, nil
 }
 
 const minSubscriptionUpdateInterval = 30 * time.Second
@@ -146,10 +185,10 @@ func parseSubscriptionSourceType(raw *string) (string, *ServiceError) {
 	}
 	value := strings.ToLower(strings.TrimSpace(*raw))
 	switch value {
-	case subscription.SourceTypeRemote, subscription.SourceTypeLocal:
+	case subscription.SourceTypeRemote, subscription.SourceTypeLocal, subscription.SourceTypeNordVPN:
 		return value, nil
 	default:
-		return "", invalidArg("source_type: must be remote or local")
+		return "", invalidArg("source_type: must be remote, local or nordvpn")
 	}
 }
 
@@ -167,6 +206,7 @@ func (s *ControlPlaneService) CreateSubscription(req CreateSubscriptionRequest) 
 
 	subURL := ""
 	content := ""
+	var nord subscription.NordConfig
 	switch sourceType {
 	case subscription.SourceTypeRemote:
 		if req.URL == nil || strings.TrimSpace(*req.URL) == "" {
@@ -187,8 +227,17 @@ func (s *ControlPlaneService) CreateSubscription(req CreateSubscriptionRequest) 
 		if req.URL != nil && strings.TrimSpace(*req.URL) != "" {
 			return nil, invalidArg("url is not allowed for local subscription")
 		}
+	case subscription.SourceTypeNordVPN:
+		if (req.URL != nil && strings.TrimSpace(*req.URL) != "") || (req.Content != nil && strings.TrimSpace(*req.Content) != "") {
+			return nil, invalidArg("url and content are not allowed for nordvpn subscription")
+		}
+		var verr *ServiceError
+		nord, verr = buildNordConfig(subscription.NordConfig{}, req.PrivateKey, req.CountryID, req.MaxConnections)
+		if verr != nil {
+			return nil, verr
+		}
 	default:
-		return nil, invalidArg("source_type: must be remote or local")
+		return nil, invalidArg("source_type: must be remote, local or nordvpn")
 	}
 
 	updateInterval := 5 * time.Minute
@@ -250,6 +299,9 @@ func (s *ControlPlaneService) CreateSubscription(req CreateSubscriptionRequest) 
 		SourceType:                sourceType,
 		URL:                       subURL,
 		Content:                   content,
+		NordPrivateKey:            nord.PrivateKey,
+		NordCountryID:             nord.CountryID,
+		NordMaxConnections:        nord.MaxConnections,
 		UpdateIntervalNs:          int64(updateInterval),
 		Enabled:                   enabled,
 		DefaultRoutingDisabled:    defaultRoutingDisabled,
@@ -269,6 +321,7 @@ func (s *ControlPlaneService) CreateSubscription(req CreateSubscriptionRequest) 
 	sub.SetFetchConfig(subURL, int64(updateInterval))
 	sub.SetSourceType(sourceType)
 	sub.SetContent(content)
+	sub.SetNord(nord)
 	sub.SetIncrementalAliveNodes(incrementalAliveNodes)
 	sub.SetDefaultRoutingDisabled(defaultRoutingDisabled)
 	sub.SetChainConfig(chainProxy, chainRelay)
@@ -367,7 +420,7 @@ func (s *ControlPlaneService) updateSubscriptionLocked(sub *subscription.Subscri
 		return nil, err
 	} else if ok {
 		if sourceType != subscription.SourceTypeRemote {
-			return nil, invalidArg("url: field is not allowed for local subscription")
+			return nil, invalidArg("url: field is only allowed for remote subscription")
 		}
 		if _, verr := parseHTTPAbsoluteURL("url", urlStr); verr != nil {
 			return nil, verr
@@ -383,7 +436,7 @@ func (s *ControlPlaneService) updateSubscriptionLocked(sub *subscription.Subscri
 		return nil, err
 	} else if ok {
 		if sourceType != subscription.SourceTypeLocal {
-			return nil, invalidArg("content: field is not allowed for remote subscription")
+			return nil, invalidArg("content: field is only allowed for local subscription")
 		}
 		if strings.TrimSpace(contentStr) == "" {
 			return nil, invalidArg("content: must be a non-empty string")
@@ -392,6 +445,42 @@ func (s *ControlPlaneService) updateSubscriptionLocked(sub *subscription.Subscri
 		if newContent != sub.Content() {
 			contentChanged = true
 		}
+	}
+
+	newNord := sub.Nord()
+	nordPrivateKey, hasKey, err := patch.optionalString("private_key")
+	if err != nil {
+		return nil, err
+	}
+	countryID, hasCountry, err := patch.optionalInt("country_id")
+	if err != nil {
+		return nil, err
+	}
+	maxConns, hasMax, err := patch.optionalInt("max_connections")
+	if err != nil {
+		return nil, err
+	}
+	nordChanged := false
+	if hasKey || hasCountry || hasMax {
+		if sourceType != subscription.SourceTypeNordVPN {
+			return nil, invalidArg("private_key/country_id/max_connections: only allowed for nordvpn subscription")
+		}
+		var kp *string
+		var cp, mp *int
+		if hasKey {
+			kp = &nordPrivateKey
+		}
+		if hasCountry {
+			cp = &countryID
+		}
+		if hasMax {
+			mp = &maxConns
+		}
+		var verr *ServiceError
+		if newNord, verr = buildNordConfig(newNord, kp, cp, mp); verr != nil {
+			return nil, verr
+		}
+		nordChanged = newNord != sub.Nord()
 	}
 
 	newInterval := sub.UpdateIntervalNs()
@@ -468,6 +557,9 @@ func (s *ControlPlaneService) updateSubscriptionLocked(sub *subscription.Subscri
 		SourceType:                sourceType,
 		URL:                       newURL,
 		Content:                   newContent,
+		NordPrivateKey:            newNord.PrivateKey,
+		NordCountryID:             newNord.CountryID,
+		NordMaxConnections:        newNord.MaxConnections,
 		UpdateIntervalNs:          newInterval,
 		Enabled:                   newEnabled,
 		DefaultRoutingDisabled:    newDefaultRoutingDisabled,
@@ -494,6 +586,7 @@ func (s *ControlPlaneService) updateSubscriptionLocked(sub *subscription.Subscri
 	// Apply side-effects via scheduler.
 	sub.SetFetchConfig(newURL, newInterval)
 	sub.SetContent(newContent)
+	sub.SetNord(newNord)
 	sub.SetEphemeral(newEphemeral)
 	sub.SetIncrementalAliveNodes(newIncrementalAliveNodes)
 	sub.SetChainConfig(newChainProxy, newChainRelay)
@@ -505,7 +598,7 @@ func (s *ControlPlaneService) updateSubscriptionLocked(sub *subscription.Subscri
 
 	effects.chainChanged = oldChainProxy != newChainProxy || oldChainRelay != newChainRelay
 	effects.viewsChanged = nameChanged || enabledChanged || oldDefaultRoutingDisabled != newDefaultRoutingDisabled
-	effects.refresh = urlChanged || contentChanged
+	effects.refresh = urlChanged || contentChanged || nordChanged
 
 	r := s.subToResponse(sub)
 	return &r, nil

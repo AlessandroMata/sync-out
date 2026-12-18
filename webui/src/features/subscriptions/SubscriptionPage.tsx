@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createColumnHelper } from "@tanstack/react-table";
 import { AlertTriangle, Eye, Filter, Info, Pencil, Plus, RefreshCw, Search, Sparkles, Trash2, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useForm } from "react-hook-form";
+import { useForm, type UseFormReturn } from "react-hook-form";
 import { Link } from "react-router-dom";
 import { z } from "zod";
 import { Badge } from "../../components/ui/Badge";
@@ -32,7 +32,7 @@ import {
 import type { PageResponse, Subscription } from "./types";
 
 type EnabledFilter = "all" | "enabled" | "disabled";
-type SubscriptionSourceType = "remote" | "local";
+type SubscriptionSourceType = "remote" | "local" | "nordvpn";
 type SubscriptionEnabledMutation = {
   subscription: Subscription;
   enabled: boolean;
@@ -41,7 +41,15 @@ type SubscriptionEnabledMutation = {
 const SUBSCRIPTION_SOURCE_TABS: Array<{ key: SubscriptionSourceType; label: string; hint: string }> = [
   { key: "remote", label: "远程", hint: "从 HTTP/HTTPS 订阅链接拉取内容" },
   { key: "local", label: "本地", hint: "直接填写订阅文本，不经过网络拉取" },
+  { key: "nordvpn", label: "NordVPN", hint: "通过 NordVPN 推荐服务器 API 自动生成 WireGuard 节点" },
 ];
+
+const NORD_COUNTRIES = [
+  { id: 30, label: "巴西 (BR)" },
+  { id: 228, label: "美国 (US)" },
+  { id: 172, label: "葡萄牙 (PT)" },
+  { id: 10, label: "阿根廷 (AR)" },
+] as const;
 
 const SUBSCRIPTION_CHAIN_MODES = [
   { value: "off", label: "关", shortLabel: "关" },
@@ -51,9 +59,12 @@ const SUBSCRIPTION_CHAIN_MODES = [
 
 const subscriptionCreateSchema = z.object({
   name: z.string().trim().min(1, "订阅名称不能为空"),
-  source_type: z.enum(["remote", "local"]),
+  source_type: z.enum(["remote", "local", "nordvpn"]),
   url: z.string(),
   content: z.string(),
+  private_key: z.string(),
+  country_id: z.string(),
+  max_connections: z.string(),
   update_interval: z.string().trim().min(1, "更新间隔不能为空"),
   ephemeral_node_evict_delay: z.string().trim().min(1, "临时节点驱逐延迟不能为空"),
   enabled: z.boolean(),
@@ -64,6 +75,13 @@ const subscriptionCreateSchema = z.object({
 }).superRefine((value, ctx) => {
   const url = value.url.trim();
   const content = value.content.trim();
+  if (value.source_type === "nordvpn") {
+    const max = Number(value.max_connections);
+    if (!Number.isInteger(max) || max < 1 || max > 10) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["max_connections"], message: "连接数必须是 1 到 10 的整数" });
+    }
+    return;
+  }
   if (value.source_type === "remote") {
     if (!url) {
       ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["url"], message: "URL 不能为空" });
@@ -158,6 +176,9 @@ function subscriptionToEditForm(subscription: Subscription): SubscriptionEditFor
     source_type: subscription.source_type,
     url: subscription.url,
     content: subscription.content ?? "",
+    private_key: "",
+    country_id: String(subscription.country_id || 30),
+    max_connections: String(subscription.max_connections || 10),
     update_interval: subscription.update_interval,
     ephemeral_node_evict_delay: subscription.ephemeral_node_evict_delay,
     enabled: subscription.enabled,
@@ -169,6 +190,9 @@ function subscriptionToEditForm(subscription: Subscription): SubscriptionEditFor
 }
 
 function sourceTypeLabel(sourceType: SubscriptionSourceType): string {
+  if (sourceType === "nordvpn") {
+    return "NordVPN";
+  }
   return sourceType === "local" ? "本地" : "远程";
 }
 
@@ -187,6 +211,62 @@ function normalizeSubmitUpdateInterval(sourceType: SubscriptionSourceType, raw: 
     return LOCAL_SOURCE_UPDATE_INTERVAL;
   }
   return raw.trim();
+}
+
+function NordFields({
+  form,
+  idPrefix,
+  keyConfigured,
+}: {
+  form: UseFormReturn<SubscriptionCreateForm>;
+  idPrefix: string;
+  keyConfigured: boolean;
+}) {
+  const { t } = useI18n();
+  return (
+    <>
+      <div className="field-group field-span-2">
+        <label className="field-label" htmlFor={`${idPrefix}-sub-nord-key`}>
+          {t("NordVPN 私钥")}
+        </label>
+        <Input
+          id={`${idPrefix}-sub-nord-key`}
+          type="password"
+          autoComplete="off"
+          placeholder={keyConfigured ? t("已配置，留空则不修改") : ""}
+          {...form.register("private_key")}
+        />
+      </div>
+      <div className="field-group">
+        <label className="field-label" htmlFor={`${idPrefix}-sub-nord-country`}>
+          {t("国家")}
+        </label>
+        <Select id={`${idPrefix}-sub-nord-country`} {...form.register("country_id")}>
+          {NORD_COUNTRIES.map((c) => (
+            <option key={c.id} value={String(c.id)}>
+              {t(c.label)}
+            </option>
+          ))}
+        </Select>
+      </div>
+      <div className="field-group">
+        <label className="field-label" htmlFor={`${idPrefix}-sub-nord-max`}>
+          {t("最大连接数 (1-10)")}
+        </label>
+        <Input
+          id={`${idPrefix}-sub-nord-max`}
+          type="number"
+          min={1}
+          max={10}
+          invalid={Boolean(form.formState.errors.max_connections)}
+          {...form.register("max_connections")}
+        />
+        {form.formState.errors.max_connections?.message ? (
+          <p className="field-error">{t(form.formState.errors.max_connections.message)}</p>
+        ) : null}
+      </div>
+    </>
+  );
 }
 
 export function SubscriptionPage() {
@@ -253,6 +333,9 @@ export function SubscriptionPage() {
       source_type: "remote",
       url: "",
       content: "",
+      private_key: "",
+      country_id: "30",
+      max_connections: "10",
       update_interval: "12h",
       ephemeral_node_evict_delay: "72h",
       enabled: true,
@@ -262,6 +345,18 @@ export function SubscriptionPage() {
       chain_mode: "off",
     },
   });
+
+  const confFileInputRef = useRef<HTMLInputElement>(null);
+  const handleConfFiles = async (files: FileList | null) => {
+    if (!files || files.length === 0) {
+      return;
+    }
+    const parts = await Promise.all(
+      Array.from(files).map(async (file) => `# name: ${file.name.replace(/\.conf$/i, "")}\n${await file.text()}`),
+    );
+    const current = createForm.getValues("content").trim();
+    createForm.setValue("content", [current, ...parts].filter(Boolean).join("\n\n"), { shouldDirty: true, shouldValidate: true });
+  };
 
   const createEphemeral = createForm.watch("ephemeral");
   const createSourceType = createForm.watch("source_type");
@@ -273,6 +368,9 @@ export function SubscriptionPage() {
       source_type: "remote",
       url: "",
       content: "",
+      private_key: "",
+      country_id: "30",
+      max_connections: "10",
       update_interval: "12h",
       ephemeral_node_evict_delay: "72h",
       enabled: true,
@@ -344,6 +442,9 @@ export function SubscriptionPage() {
         source_type: "remote",
         url: "",
         content: "",
+        private_key: "",
+        country_id: "30",
+        max_connections: "10",
         update_interval: LOCAL_SOURCE_UPDATE_INTERVAL,
         ephemeral_node_evict_delay: "72h",
         enabled: true,
@@ -375,9 +476,15 @@ export function SubscriptionPage() {
         default_routing_disabled: formData.default_routing_disabled,
         chain_proxy: formData.chain_mode === "landing",
         chain_relay: formData.chain_mode === "relay",
-        ...(formData.source_type === "remote"
-          ? { url: formData.url.trim() }
-          : { content: formData.content }),
+        ...(formData.source_type === "nordvpn"
+          ? {
+              country_id: Number(formData.country_id),
+              max_connections: Number(formData.max_connections),
+              ...(formData.private_key.trim() ? { private_key: formData.private_key.trim() } : {}),
+            }
+          : formData.source_type === "remote"
+            ? { url: formData.url.trim() }
+            : { content: formData.content }),
       };
       return updateSubscription(selectedSubscription.id, payload);
     },
@@ -529,9 +636,15 @@ export function SubscriptionPage() {
       default_routing_disabled: values.default_routing_disabled,
       chain_proxy: values.chain_mode === "landing",
       chain_relay: values.chain_mode === "relay",
-      ...(values.source_type === "remote"
-        ? { url: values.url.trim() }
-        : { content: values.content }),
+      ...(values.source_type === "nordvpn"
+        ? {
+            private_key: values.private_key.trim(),
+            country_id: Number(values.country_id),
+            max_connections: Number(values.max_connections),
+          }
+        : values.source_type === "remote"
+          ? { url: values.url.trim() }
+          : { content: values.content }),
     };
     await createMutation.mutateAsync(payload);
   });
@@ -623,6 +736,13 @@ export function SubscriptionPage() {
         header: t("订阅源"),
         cell: (info) => {
           const s = info.row.original;
+          if (s.source_type === "nordvpn") {
+            return (
+              <p className="subscriptions-url-cell" title="NordVPN">
+                NordVPN
+              </p>
+            );
+          }
           if (s.source_type === "local") {
             return (
               <p className="subscriptions-url-cell" title={t("本地订阅")}>
@@ -968,7 +1088,9 @@ export function SubscriptionPage() {
                     />
                   </div>
 
-                  {editSourceType === "remote" ? (
+                  {editSourceType === "nordvpn" ? (
+                    <NordFields form={editForm} idPrefix="edit" keyConfigured={Boolean(selectedSubscription?.private_key_configured)} />
+                  ) : editSourceType === "remote" ? (
                     <div className="field-group field-span-2">
                       <label className="field-label" htmlFor="edit-sub-url">
                         {t("订阅链接")}
@@ -997,7 +1119,7 @@ export function SubscriptionPage() {
                   )}
 
                   <div className="subscription-options-grid field-span-2">
-                    {editSourceType === "remote" ? (
+                    {editSourceType !== "local" ? (
                       <div className="field-group">
                         <label className="field-label" htmlFor="edit-sub-interval">
                           {t("更新间隔")}
@@ -1228,7 +1350,9 @@ export function SubscriptionPage() {
                 </div>
               </div>
 
-              {createSourceType === "remote" ? (
+              {createSourceType === "nordvpn" ? (
+                <NordFields form={createForm} idPrefix="create" keyConfigured={false} />
+              ) : createSourceType === "remote" ? (
                 <div className="field-group field-span-2">
                   <label className="field-label" htmlFor="create-sub-url">
                     {t("订阅链接")}
@@ -1254,6 +1378,20 @@ export function SubscriptionPage() {
                     invalid={Boolean(createForm.formState.errors.content)}
                     {...createForm.register("content")}
                   />
+                  <input
+                    type="file"
+                    accept=".conf,text/plain"
+                    multiple
+                    hidden
+                    ref={confFileInputRef}
+                    onChange={(event) => {
+                      void handleConfFiles(event.target.files);
+                      event.target.value = "";
+                    }}
+                  />
+                  <Button type="button" variant="secondary" size="sm" onClick={() => confFileInputRef.current?.click()}>
+                    {t("发送 .conf")}
+                  </Button>
                   {createForm.formState.errors.content?.message ? (
                     <p className="field-error">{t(createForm.formState.errors.content.message)}</p>
                   ) : null}
@@ -1261,7 +1399,7 @@ export function SubscriptionPage() {
               )}
 
               <div className="subscription-options-grid field-span-2">
-                {createSourceType === "remote" ? (
+                {createSourceType !== "local" ? (
                   <div className="field-group">
                     <label className="field-label" htmlFor="create-sub-interval">
                       {t("更新间隔")}

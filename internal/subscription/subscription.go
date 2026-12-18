@@ -17,6 +17,8 @@ const (
 	SourceTypeRemote = "remote"
 	// SourceTypeLocal reads subscription content from local text content.
 	SourceTypeLocal = "local"
+	// SourceTypeNordVPN builds WireGuard outbounds from the NordVPN recommendations API.
+	SourceTypeNordVPN = "nordvpn"
 )
 
 const (
@@ -120,6 +122,7 @@ type Subscription struct {
 	url        string
 	sourceType string
 	content    string
+	nord       NordConfig
 	// updateIntervalNs is the configured subscription refresh interval.
 	updateIntervalNs       int64
 	name                   string
@@ -280,6 +283,24 @@ func (s *Subscription) SetContent(content string) {
 	s.mu.Unlock()
 }
 
+// Nord returns the NordVPN source config (thread-safe). The private key is
+// internal-only and must never be exposed by the API.
+func (s *Subscription) Nord() NordConfig {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.nord
+}
+
+// SetNord updates the NordVPN source config (thread-safe).
+func (s *Subscription) SetNord(c NordConfig) {
+	s.mu.Lock()
+	if s.nord != c {
+		s.nord = c
+		s.configVersion.Add(1)
+	}
+	s.mu.Unlock()
+}
+
 // Name returns the subscription name (thread-safe).
 func (s *Subscription) Name() string {
 	s.mu.RLock()
@@ -403,6 +424,8 @@ func normalizeSourceType(sourceType string) string {
 	switch sourceType {
 	case SourceTypeLocal:
 		return SourceTypeLocal
+	case SourceTypeNordVPN:
+		return SourceTypeNordVPN
 	default:
 		return SourceTypeRemote
 	}

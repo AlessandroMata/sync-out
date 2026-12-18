@@ -9,7 +9,7 @@ import type {
 const basePath = "/api/v1/subscriptions";
 
 type ApiSubscription = Omit<Subscription, "last_checked" | "last_updated" | "last_error"> & {
-  source_type?: "remote" | "local";
+  source_type?: "remote" | "local" | "nordvpn";
   content?: string;
   last_checked?: string | null;
   last_updated?: string | null;
@@ -21,6 +21,9 @@ function normalizeSubscription(raw: ApiSubscription): Subscription {
     ...raw,
     source_type: raw.source_type ?? "remote",
     content: raw.content ?? "",
+    private_key_configured: raw.private_key_configured === true,
+    country_id: raw.country_id ?? 0,
+    max_connections: raw.max_connections ?? 0,
     default_routing_disabled: raw.default_routing_disabled === true,
     last_checked: raw.last_checked || "",
     last_updated: raw.last_updated || "",
