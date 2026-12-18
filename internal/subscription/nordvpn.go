@@ -136,3 +136,39 @@ func BuildNordBody(cfg NordConfig, apiBody []byte, kept []ParsedNode, deadTags m
 	}
 	return json.Marshal(map[string]any{"outbounds": outbounds})
 }
+
+// NordPick is a recommended server chosen for an IP swap.
+type NordPick struct {
+	Hostname  string
+	Station   string
+	PublicKey string
+}
+
+// PickNordServer returns the first online recommended server whose station is
+// not in usedStations (stations already used by any node).
+func PickNordServer(apiBody []byte, usedStations map[string]bool) (NordPick, error) {
+	var servers []nordServer
+	if err := json.Unmarshal(apiBody, &servers); err != nil {
+		return NordPick{}, fmt.Errorf("nordvpn: decode recommendations: %w", err)
+	}
+	for _, srv := range servers {
+		pub := srv.wireGuardPublicKey()
+		if srv.Station == "" || pub == "" || usedStations[srv.Station] || (srv.Status != "" && srv.Status != "online") {
+			continue
+		}
+		return NordPick{Hostname: srv.Hostname, Station: srv.Station, PublicKey: pub}, nil
+	}
+	return NordPick{}, fmt.Errorf("nordvpn: no free server in recommendations")
+}
+
+// NordRetarget returns raw pointing at pick, keeping tag, private key and the
+// rest of the options untouched.
+func NordRetarget(raw json.RawMessage, pick NordPick) (json.RawMessage, error) {
+	var m map[string]any
+	if err := json.Unmarshal(raw, &m); err != nil {
+		return nil, fmt.Errorf("nordvpn: decode outbound: %w", err)
+	}
+	m["server"] = pick.Station
+	m["peer_public_key"] = pick.PublicKey
+	return json.Marshal(m)
+}

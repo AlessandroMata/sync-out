@@ -1,0 +1,310 @@
+package reservas
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"log"
+	"net/http"
+	"os"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/Resinat/Resin/internal/state"
+)
+
+// Event types.
+const (
+	EvRotacaoIniciada  = "rotacao_iniciada"
+	EvRotacaoConcluida = "rotacao_concluida"
+	EvRotacaoFalhou    = "rotacao_falhou"
+	EvTribunalParado   = "tribunal_parado"
+
+	provedorNordVPN = "nordvpn"
+	tipoVPN         = "vpn"
+)
+
+// Defaults of the automatic rotation caps.
+const (
+	defaultRotacaoPorNodeMin = 30
+	defaultRotacaoPorHora    = 3
+)
+
+// Troca is what the backend reports after swapping a NordVPN node's server.
+type Troca struct {
+	HashAntigo, HashNovo         string
+	IPAntigo, IPNovo             string
+	ServidorAntigo, ServidorNovo string
+}
+
+// TrocaResp is the body of POST /saidas/{saida}/actions/trocar-ip.
+type TrocaResp struct {
+	Saida          string `json:"saida"`
+	IPAntigo       string `json:"ip_antigo"`
+	IPNovo         string `json:"ip_novo"`
+	ServidorAntigo string `json:"servidor_antigo"`
+	ServidorNovo   string `json:"servidor_novo"`
+}
+
+// EventoResp is an event as exposed by GET /eventos and the webhook.
+type EventoResp struct {
+	ID       int64  `json:"id"`
+	Tipo     string `json:"tipo"`
+	Saida    string `json:"saida"`
+	Chave    string `json:"chave"`
+	Motivo   string `json:"motivo"`
+	IPAntigo string `json:"ip_antigo"`
+	IPNovo   string `json:"ip_novo"`
+	Quando   string `json:"quando"`
+}
+
+func eventoResp(e state.Evento) EventoResp {
+	return EventoResp{e.ID, e.Tipo, e.Saida, e.Chave, e.Motivo, e.IPAntigo, e.IPNovo,
+		time.Unix(0, e.QuandoNs).UTC().Format(time.RFC3339)}
+}
+
+func envInt(k string, def int) int {
+	if n, err := strconv.Atoi(os.Getenv(k)); err == nil && n > 0 {
+		return n
+	}
+	return def
+}
+
+// rotacaoOptionsFromEnv fills the rotation fields of o from RESIN_ROTACAO_* / RESIN_EVENTOS_WEBHOOK_URL.
+func rotacaoOptionsFromEnv(o *Options) {
+	v := strings.ToLower(os.Getenv("RESIN_ROTACAO_AUTO"))
+	o.RotacaoAuto = v == "" || v == "true" || v == "1"
+	o.RotacaoPorNodeMin = envInt("RESIN_ROTACAO_POR_NODE_MIN", defaultRotacaoPorNodeMin)
+	o.RotacaoPorHora = envInt("RESIN_ROTACAO_POR_HORA", defaultRotacaoPorHora)
+	o.WebhookURL = os.Getenv("RESIN_EVENTOS_WEBHOOK_URL")
+}
+
+// carregarRotacoes rebuilds the rotation history (for the caps) from the event log.
+func (m *Manager) carregarRotacoes() {
+	m.rotPorNode = map[string]time.Time{}
+	evs, err := m.st.ListEventos(0, 1000, EvRotacaoIniciada, m.now().Add(-time.Hour).UnixNano())
+	if err != nil {
+		log.Printf("reservas: carregar rotacoes: %v", err)
+		return
+	}
+	for _, e := range evs {
+		m.marcarRotacao(e.Saida, time.Unix(0, e.QuandoNs))
+	}
+}
+
+// marcarRotacao records a rotation start. Caller holds trocaMu (or is single-threaded).
+func (m *Manager) marcarRotacao(saida string, t time.Time) {
+	m.rotPorNode[saida] = t
+	m.rotHora = append(m.rotHora, t)
+}
+
+// tetoGlobal reports whether the per-hour cap is reached. Caller holds trocaMu.
+func (m *Manager) tetoGlobal(now time.Time) bool {
+	keep := m.rotHora[:0]
+	for _, t := range m.rotHora {
+		if now.Sub(t) < time.Hour {
+			keep = append(keep, t)
+		}
+	}
+	m.rotHora = keep
+	return len(m.rotHora) >= m.opt.RotacaoPorHora
+}
+
+// tetoNode reports whether saida was rotated within the per-node window. Caller holds trocaMu.
+func (m *Manager) tetoNode(saida string, now time.Time) bool {
+	t, ok := m.rotPorNode[saida]
+	return ok && now.Sub(t) < time.Duration(m.opt.RotacaoPorNodeMin)*time.Minute
+}
+
+// registrar stores an event, then posts it to the webhook (async, 5 s timeout, no retry).
+func (m *Manager) registrar(e state.Evento) {
+	e.QuandoNs = m.now().UnixNano()
+	id, err := m.st.InsertEvento(e)
+	if err != nil {
+		log.Printf("reservas: gravar evento %s: %v", e.Tipo, err)
+	}
+	e.ID = id
+	if m.opt.WebhookURL == "" {
+		return
+	}
+	body, _ := json.Marshal(eventoResp(e))
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, m.opt.WebhookURL, bytes.NewReader(body))
+		if err != nil {
+			return
+		}
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			log.Printf("reservas: webhook evento %s: %v", e.Tipo, err)
+			return
+		}
+		_ = resp.Body.Close()
+	}()
+}
+
+// Eventos lists events with id > desde (limite default 100, max 1000).
+func (m *Manager) Eventos(desde int64, limite int, tipo string) ([]EventoResp, error) {
+	if limite <= 0 {
+		limite = 100
+	}
+	limite = min(limite, 1000)
+	evs, err := m.st.ListEventos(desde, limite, tipo, 0)
+	if err != nil {
+		return nil, erro(500, "interno", err.Error())
+	}
+	out := make([]EventoResp, 0, len(evs))
+	for _, e := range evs {
+		out = append(out, eventoResp(e))
+	}
+	return out, nil
+}
+
+// TrocarIP swaps the NordVPN server of saida (hash or "<lista>/<tag>") and
+// migrates leases, reservations, blocks and usage to the new node hash.
+func (m *Manager) TrocarIP(saida string) (*TrocaResp, error) {
+	n, ok := achar(m.be.Nodes(), saida)
+	if !ok {
+		return nil, erro(404, "saida_desconhecida", "saída não encontrada: "+saida)
+	}
+	if n.Provedor != provedorNordVPN {
+		return nil, erro(400, "saida_nao_nordvpn", "só saídas de fonte nordvpn trocam de IP")
+	}
+	m.trocaMu.Lock()
+	defer m.trocaMu.Unlock()
+	return m.trocarLocked(n, "manual", "")
+}
+
+// trocarLocked runs one swap. Caller holds trocaMu and not mu.
+func (m *Manager) trocarLocked(n NodeInfo, motivo, chave string) (*TrocaResp, error) {
+	m.marcarRotacao(n.Tag, m.now())
+	m.registrar(state.Evento{Tipo: EvRotacaoIniciada, Saida: n.Tag, Chave: chave, Motivo: motivo, IPAntigo: n.IP})
+	t, err := m.be.TrocarIP(n.Hash)
+	if err != nil {
+		m.registrar(state.Evento{Tipo: EvRotacaoFalhou, Saida: n.Tag, Chave: chave, Motivo: err.Error(), IPAntigo: n.IP})
+		return nil, erro(502, "troca_falhou", err.Error())
+	}
+	m.mu.Lock()
+	m.migrar(t.HashAntigo, t.HashNovo, t.IPNovo)
+	if chave != "" && t.IPNovo != "" && t.IPNovo != t.IPAntigo {
+		delete(m.bloq, bkey{t.HashNovo, chave})
+		if err := m.st.DeleteBloqueio(t.HashNovo, chave); err != nil {
+			log.Printf("reservas: desbloquear apos troca: %v", err)
+		}
+	}
+	m.mu.Unlock()
+	m.registrar(state.Evento{Tipo: EvRotacaoConcluida, Saida: n.Tag, Chave: chave, Motivo: motivo, IPAntigo: t.IPAntigo, IPNovo: t.IPNovo})
+	return &TrocaResp{Saida: n.Tag, IPAntigo: t.IPAntigo, IPNovo: t.IPNovo,
+		ServidorAntigo: t.ServidorAntigo, ServidorNovo: t.ServidorNovo}, nil
+}
+
+// migrar moves in-memory and persisted state from the old node hash to the new one. Caller holds mu.
+func (m *Manager) migrar(old, novo, ip string) {
+	if old == novo {
+		return
+	}
+	if err := m.st.MigrarNodeHash(old, novo); err != nil {
+		log.Printf("reservas: migrar hash %s->%s: %v", old, novo, err)
+	}
+	for _, r := range m.res {
+		if r.node == old {
+			r.node = novo
+			if ip != "" {
+				r.ip = ip
+			}
+		}
+	}
+	for k, b := range m.bloq {
+		if k.node == old {
+			delete(m.bloq, k)
+			b.NodeHash = novo
+			m.bloq[bkey{novo, k.chave}] = b
+		}
+	}
+	for k, n := range m.uso {
+		if k.node == old {
+			delete(m.uso, k)
+			m.uso[bkey{novo, k.chave}] += n
+		}
+	}
+}
+
+// Bloquear blocks (node, chave) and, when that leaves the chave without any
+// usable vpn output, rotates the IP of one NordVPN output.
+func (m *Manager) Bloquear(p BloqueioPedido) (*BloqueioResp, error) {
+	r, err := m.bloquear(p)
+	if err == nil {
+		if m.opt.Sincrono {
+			m.verificarParada(p.Chave)
+		} else {
+			go m.verificarParada(p.Chave)
+		}
+	}
+	return r, err
+}
+
+// verificarParada rotates one NordVPN output when every eligible vpn output
+// of chave is blocked, within the caps; above them it records tribunal_parado.
+// "Blocked longest" is approximated by the earliest block expiry.
+func (m *Manager) verificarParada(chave string) {
+	if !m.opt.RotacaoAuto {
+		return
+	}
+	m.mu.Lock()
+	now := m.now()
+	ef, ok := m.efetivo(chave)
+	if !ok {
+		m.mu.Unlock()
+		return
+	}
+	var cands []NodeInfo
+	eleg := 0
+	for _, n := range m.be.Nodes() {
+		if n.Tipo != tipoVPN || !n.Healthy || !ef.aceita(n.Tipo) || (ef.PrioridadeMax != nil && n.Priority > *ef.PrioridadeMax) {
+			continue
+		}
+		eleg++
+		if _, blk := m.bloqueado(n.Hash, chave, now); !blk {
+			m.mu.Unlock()
+			return
+		}
+		if n.Provedor == provedorNordVPN {
+			cands = append(cands, n)
+		}
+	}
+	if eleg == 0 {
+		m.mu.Unlock()
+		return
+	}
+	sort.Slice(cands, func(i, j int) bool {
+		return m.bloq[bkey{cands[i].Hash, chave}].AteNs < m.bloq[bkey{cands[j].Hash, chave}].AteNs
+	})
+	m.mu.Unlock()
+
+	if !m.trocaMu.TryLock() { // uma troca por vez
+		return
+	}
+	defer m.trocaMu.Unlock()
+	parado := func(motivo string) {
+		m.registrar(state.Evento{Tipo: EvTribunalParado, Chave: chave, Motivo: motivo})
+	}
+	if len(cands) == 0 {
+		parado("sem_saida_nordvpn")
+		return
+	}
+	if m.tetoGlobal(now) {
+		parado("teto_por_hora")
+		return
+	}
+	for _, n := range cands {
+		if !m.tetoNode(n.Tag, now) {
+			_, _ = m.trocarLocked(n, "tribunal_sem_saida_vpn", chave)
+			return
+		}
+	}
+	parado("teto_por_node")
+}

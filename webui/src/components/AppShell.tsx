@@ -39,6 +39,7 @@ const navItems: NavItem[] = [
   { label: "Tailscale 机器", path: "/tailscale", icon: Network },
   { label: "防火墙", path: "/firewall", icon: Shield },
   { label: "法院", path: "/tribunais", icon: Scale },
+  { label: "事件", path: "/eventos", icon: Logs },
   { label: "请求头规则", path: "/rules", icon: Regex },
   { label: "请求日志", path: "/request-logs", icon: Logs },
   { label: "资源", path: "/resources", icon: Database },

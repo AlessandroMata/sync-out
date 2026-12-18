@@ -128,6 +128,7 @@ func NewServerWithAddress(
 		authed.Handle("POST /api/v1/nodes/{hash}/actions/probe-latency", HandleProbeLatency(cp))
 		authed.Handle("POST /api/v1/nodes/{hash}/actions/reconnect", HandleReconnectNode(cp))
 		authed.Handle("POST /api/v1/nodes/actions/reconnect-all", HandleReconnectAll(cp))
+		authed.Handle("POST /api/v1/saidas/{saida}/actions/trocar-ip", HandleTrocarIP(cp))
 
 		// Tailscale machines (residential egress).
 		authed.Handle("GET /api/v1/tailscale/maquinas", HandleListTailscaleMachines(cp))

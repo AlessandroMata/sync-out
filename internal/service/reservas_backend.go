@@ -1,13 +1,20 @@
 package service
 
 import (
+	"encoding/json"
 	"errors"
+	"fmt"
+	"log"
+	"net/netip"
 	"sync"
 	"time"
 
 	"github.com/Resinat/Resin/internal/model"
 	"github.com/Resinat/Resin/internal/node"
+	"github.com/Resinat/Resin/internal/platform"
 	"github.com/Resinat/Resin/internal/reservas"
+	"github.com/Resinat/Resin/internal/routing"
+	"github.com/Resinat/Resin/internal/subscription"
 )
 
 // PublicaPlatformName is the platform whose sticky leases pin accounts to the
@@ -82,6 +89,121 @@ func (b *ReservasBackend) SetLease(conta, nodeHash, ip string, expira time.Time)
 	return b.cp.Router.UpsertLease(model.Lease{
 		PlatformID: pid, Account: conta, NodeHash: nodeHash, EgressIP: ip,
 		CreatedAtNs: now, ExpiryNs: expira.UnixNano(), LastAccessedNs: now,
+	})
+}
+
+// nodeServer returns the "server" field of a sing-box outbound.
+func nodeServer(raw []byte) string {
+	var o struct {
+		Server string `json:"server"`
+	}
+	_ = json.Unmarshal(raw, &o)
+	return o.Server
+}
+
+// TrocarIP points a NordVPN node at another recommended server keeping its
+// tag (stable id), measures the new egress IP and moves leases (all platforms)
+// and the routing preference to the new hash. The old tunnel is dropped before
+// the new one is built (never above max_connections). Errors before the swap
+// (e.g. the recommendations API) leave the old node untouched; a failed probe
+// rolls back to the old server.
+func (b *ReservasBackend) TrocarIP(hashHex string) (reservas.Troca, error) {
+	cp := b.cp
+	h, err := node.ParseHex(hashHex)
+	if err != nil {
+		return reservas.Troca{}, err
+	}
+	entry, ok := cp.Pool.GetEntry(h)
+	sub := cp.Pool.ResolveNodeSubscription(h)
+	if !ok || sub == nil || sub.SourceType() != subscription.SourceTypeNordVPN {
+		return reservas.Troca{}, errors.New("node não é de fonte nordvpn")
+	}
+	managed, ok := sub.ManagedNodes().LoadNode(h)
+	if !ok {
+		return reservas.Troca{}, errors.New("node fora da lista gerenciada")
+	}
+	if cp.ProbeMgr == nil || cp.Scheduler == nil || cp.Scheduler.Fetcher == nil {
+		return reservas.Troca{}, errors.New("probe/scheduler indisponível")
+	}
+	cfg := sub.Nord()
+	if cfg.MaxConnections < 1 {
+		cfg.MaxConnections = subscription.NordDefaultMaxConnections
+	}
+	api, err := cp.Scheduler.Fetcher(subscription.NordRecommendationsURL(cfg))
+	if err != nil {
+		return reservas.Troca{}, fmt.Errorf("api nordvpn: %w", err)
+	}
+	used := map[string]bool{}
+	cp.Pool.Range(func(_ node.Hash, e *node.NodeEntry) bool {
+		used[nodeServer(e.RawOptions)] = true
+		return true
+	})
+	pick, err := subscription.PickNordServer(api, used)
+	if err != nil {
+		return reservas.Troca{}, err
+	}
+	oldRaw := append([]byte(nil), entry.RawOptions...)
+	newRaw, err := subscription.NordRetarget(oldRaw, pick)
+	if err != nil {
+		return reservas.Troca{}, err
+	}
+	newH := node.HashFromRawOptions(newRaw)
+	oldIP, pref := entry.GetEgressIP(), cp.Router.NodePref(h)
+
+	sub.WithOpLock(func() {
+		mn := sub.ManagedNodes()
+		mn.Delete(h)
+		mn.StoreNode(newH, managed)
+		cp.Pool.RemoveNodeFromSub(h, sub.ID)
+		cp.Pool.AddNodeFromSub(newH, newRaw, sub.ID)
+	})
+	cp.Router.SetNodePref(newH, pref)
+
+	res, err := cp.ProbeMgr.ProbeEgressSync(newH)
+	if err == nil {
+		_, err = netip.ParseAddr(res.EgressIP)
+	}
+	if err != nil {
+		sub.WithOpLock(func() {
+			mn := sub.ManagedNodes()
+			mn.Delete(newH)
+			mn.StoreNode(h, managed)
+			cp.Pool.RemoveNodeFromSub(newH, sub.ID)
+			cp.Pool.AddNodeFromSub(h, oldRaw, sub.ID)
+		})
+		return reservas.Troca{}, fmt.Errorf("túnel novo sem egress, revertido: %w", err)
+	}
+	newIP, _ := netip.ParseAddr(res.EgressIP)
+	b.migrarLeases(h, newH, newIP)
+	return reservas.Troca{
+		HashAntigo: h.Hex(), HashNovo: newH.Hex(), IPAntigo: oldIP.String(), IPNovo: newIP.String(),
+		ServidorAntigo: nodeServer(oldRaw), ServidorNovo: pick.Station,
+	}, nil
+}
+
+// migrarLeases repoints every lease of every platform from old to novo.
+func (b *ReservasBackend) migrarLeases(old, novo node.Hash, ip netip.Addr) {
+	b.cp.Pool.RangePlatforms(func(p *platform.Platform) bool {
+		type item struct {
+			acc string
+			l   routing.Lease
+		}
+		var items []item
+		b.cp.Router.RangeLeases(p.ID, func(acc string, l routing.Lease) bool {
+			if l.NodeHash == old {
+				items = append(items, item{acc, l})
+			}
+			return true
+		})
+		for _, it := range items {
+			if err := b.cp.Router.UpsertLease(model.Lease{
+				PlatformID: p.ID, Account: it.acc, NodeHash: novo.Hex(), EgressIP: ip.String(),
+				CreatedAtNs: it.l.CreatedAtNs, ExpiryNs: it.l.ExpiryNs, LastAccessedNs: it.l.LastAccessedNs,
+			}); err != nil {
+				log.Printf("reservas: migrar lease %s/%s: %v", p.ID, it.acc, err)
+			}
+		}
+		return true
 	})
 }
 

@@ -123,6 +123,19 @@ export async function reconnectNode(hash: string): Promise<EgressProbeResult> {
   });
 }
 
+export type TrocarIPResult = {
+  saida: string;
+  ip_antigo: string;
+  ip_novo: string;
+  servidor_antigo: string;
+  servidor_novo: string;
+};
+
+// Swaps the NordVPN server of a node (admin). The API accepts the node hash.
+export async function trocarIP(hash: string): Promise<TrocarIPResult> {
+  return apiRequest<TrocarIPResult>(`/api/v1/saidas/${hash}/actions/trocar-ip`, { method: "POST" });
+}
+
 export async function reconnectAllNodes(): Promise<{ reconnected: number }> {
   return apiRequest<{ reconnected: number }>(`${basePath}/actions/reconnect-all`, {
     method: "POST",
