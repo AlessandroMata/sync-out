@@ -132,6 +132,7 @@ func TestMigrateStateDB_ConvertsLegacyRegexFiltersToMustRules(t *testing.T) {
 		CREATE TABLE schema_migrations (version uint64 NOT NULL PRIMARY KEY, dirty bool NOT NULL);
 		INSERT INTO schema_migrations (version, dirty) VALUES (8, 0);
 		CREATE TABLE subscriptions (id TEXT PRIMARY KEY);
+		CREATE TABLE endpoints (id TEXT PRIMARY KEY);
 		CREATE TABLE platforms (
 			id TEXT PRIMARY KEY,
 			regex_filters_json TEXT NOT NULL DEFAULT '[]'

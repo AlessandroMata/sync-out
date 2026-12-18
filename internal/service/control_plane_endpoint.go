@@ -4,11 +4,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"reflect"
 	"time"
 
 	"github.com/google/uuid"
 
 	"github.com/Resinat/Resin/internal/model"
+	"github.com/Resinat/Resin/internal/netutil"
 	"github.com/Resinat/Resin/internal/state"
 )
 
@@ -18,6 +20,8 @@ const DefaultEndpointID = "default"
 type EndpointRuntimeStatus struct {
 	State     string
 	LastError string
+	// BlockedConnections counts connections dropped by allowed_cidrs.
+	BlockedConnections int64
 }
 
 // EndpointRuntime applies persisted endpoint configuration to network listeners.
@@ -28,32 +32,35 @@ type EndpointRuntime interface {
 }
 
 type EndpointResponse struct {
-	ID                   string `json:"id"`
-	Port                 int    `json:"port"`
-	Enabled              bool   `json:"enabled"`
-	AllowManagement      bool   `json:"allow_management"`
-	AllowProxy           bool   `json:"allow_proxy"`
-	RequireProxyAuthInfo bool   `json:"require_proxy_auth_info"`
-	AllowHTTPForward     bool   `json:"allow_http_forward"`
-	AllowHTTPReverse     bool   `json:"allow_http_reverse"`
-	AllowSOCKS5          bool   `json:"allow_socks5"`
-	Source               string `json:"source"`
-	ReadOnly             bool   `json:"read_only"`
-	Status               string `json:"status"`
-	LastError            string `json:"last_error,omitempty"`
-	CreatedAt            string `json:"created_at,omitempty"`
-	UpdatedAt            string `json:"updated_at,omitempty"`
+	ID                   string   `json:"id"`
+	Port                 int      `json:"port"`
+	Enabled              bool     `json:"enabled"`
+	AllowManagement      bool     `json:"allow_management"`
+	AllowProxy           bool     `json:"allow_proxy"`
+	RequireProxyAuthInfo bool     `json:"require_proxy_auth_info"`
+	AllowHTTPForward     bool     `json:"allow_http_forward"`
+	AllowHTTPReverse     bool     `json:"allow_http_reverse"`
+	AllowSOCKS5          bool     `json:"allow_socks5"`
+	AllowedCIDRs         []string `json:"allowed_cidrs"`
+	BlockedConnections   int64    `json:"blocked_connections"`
+	Source               string   `json:"source"`
+	ReadOnly             bool     `json:"read_only"`
+	Status               string   `json:"status"`
+	LastError            string   `json:"last_error,omitempty"`
+	CreatedAt            string   `json:"created_at,omitempty"`
+	UpdatedAt            string   `json:"updated_at,omitempty"`
 }
 
 type CreateEndpointRequest struct {
-	Port                 int   `json:"port"`
-	Enabled              *bool `json:"enabled,omitempty"`
-	AllowManagement      *bool `json:"allow_management,omitempty"`
-	AllowProxy           *bool `json:"allow_proxy,omitempty"`
-	RequireProxyAuthInfo *bool `json:"require_proxy_auth_info,omitempty"`
-	AllowHTTPForward     *bool `json:"allow_http_forward,omitempty"`
-	AllowHTTPReverse     *bool `json:"allow_http_reverse,omitempty"`
-	AllowSOCKS5          *bool `json:"allow_socks5,omitempty"`
+	Port                 int      `json:"port"`
+	Enabled              *bool    `json:"enabled,omitempty"`
+	AllowManagement      *bool    `json:"allow_management,omitempty"`
+	AllowProxy           *bool    `json:"allow_proxy,omitempty"`
+	RequireProxyAuthInfo *bool    `json:"require_proxy_auth_info,omitempty"`
+	AllowHTTPForward     *bool    `json:"allow_http_forward,omitempty"`
+	AllowHTTPReverse     *bool    `json:"allow_http_reverse,omitempty"`
+	AllowSOCKS5          *bool    `json:"allow_socks5,omitempty"`
+	AllowedCIDRs         []string `json:"allowed_cidrs,omitempty"`
 }
 
 var endpointPatchAllowedFields = map[string]bool{
@@ -65,6 +72,7 @@ var endpointPatchAllowedFields = map[string]bool{
 	"allow_http_forward":      true,
 	"allow_http_reverse":      true,
 	"allow_socks5":            true,
+	"allowed_cidrs":           true,
 }
 
 func boolOrDefault(value *bool, fallback bool) bool {
@@ -96,7 +104,11 @@ func (s *ControlPlaneService) defaultEndpoint() model.Endpoint {
 	if s != nil && s.EnvCfg != nil {
 		port = s.EnvCfg.ResinPort
 	}
-	return NewDefaultEndpoint(port)
+	endpoint := NewDefaultEndpoint(port)
+	if s != nil && s.EnvCfg != nil {
+		endpoint.AllowedCIDRs = s.EnvCfg.AllowedCIDRs
+	}
+	return endpoint
 }
 
 func (s *ControlPlaneService) endpointResponse(endpoint model.Endpoint, source string, readOnly bool) EndpointResponse {
@@ -117,6 +129,8 @@ func (s *ControlPlaneService) endpointResponse(endpoint model.Endpoint, source s
 		AllowHTTPForward:     endpoint.AllowHTTPForward,
 		AllowHTTPReverse:     endpoint.AllowHTTPReverse,
 		AllowSOCKS5:          endpoint.AllowSOCKS5,
+		AllowedCIDRs:         append([]string{}, endpoint.AllowedCIDRs...),
+		BlockedConnections:   status.BlockedConnections,
 		Source:               source,
 		ReadOnly:             readOnly,
 		Status:               status.State,
@@ -134,6 +148,9 @@ func (s *ControlPlaneService) endpointResponse(endpoint model.Endpoint, source s
 func (s *ControlPlaneService) validateEndpoint(endpoint model.Endpoint) *ServiceError {
 	if endpoint.Port < 1 || endpoint.Port > 65535 {
 		return invalidArg("port: must be between 1 and 65535")
+	}
+	if _, err := netutil.ParseCIDRs(endpoint.AllowedCIDRs); err != nil {
+		return invalidArg("allowed_cidrs: " + err.Error())
 	}
 	if endpoint.ID != DefaultEndpointID && endpoint.Port == s.defaultEndpoint().Port {
 		return conflict("port is reserved by the default endpoint")
@@ -216,6 +233,7 @@ func (s *ControlPlaneService) CreateEndpoint(req CreateEndpointRequest) (*Endpoi
 		AllowHTTPForward:     boolOrDefault(req.AllowHTTPForward, allowProxy),
 		AllowHTTPReverse:     boolOrDefault(req.AllowHTTPReverse, allowProxy),
 		AllowSOCKS5:          boolOrDefault(req.AllowSOCKS5, allowProxy),
+		AllowedCIDRs:         req.AllowedCIDRs,
 		CreatedAtNs:          now,
 		UpdatedAtNs:          now,
 	}
@@ -273,6 +291,11 @@ func (s *ControlPlaneService) UpdateEndpoint(id string, patchJSON json.RawMessag
 	} else if ok {
 		next.Port = value
 	}
+	if value, ok, parseErr := patch.optionalStringSlice("allowed_cidrs"); parseErr != nil {
+		return nil, parseErr
+	} else if ok {
+		next.AllowedCIDRs = value
+	}
 	boolFields := []struct {
 		name string
 		set  func(bool)
@@ -297,7 +320,7 @@ func (s *ControlPlaneService) UpdateEndpoint(id string, patchJSON json.RawMessag
 	if validationErr := s.validateEndpoint(next); validationErr != nil {
 		return nil, validationErr
 	}
-	if next == *current {
+	if reflect.DeepEqual(next, *current) {
 		response := s.endpointResponse(*current, "database", false)
 		return &response, nil
 	}

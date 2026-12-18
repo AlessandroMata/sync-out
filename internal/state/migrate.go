@@ -33,7 +33,8 @@ const (
 	stateVersionNodeRouting                      = 12
 	stateVersionSubscriptionNordVPN              = 13
 	stateVersionTribunaisReservas                = 14
-	stateLatestVersion                           = stateVersionTribunaisReservas
+	stateVersionFirewall                         = 15
+	stateLatestVersion                           = stateVersionFirewall
 	stateLegacyBaselineVersion                   = stateVersionAddFixedAccountHeader
 
 	stateBaseSchemaMigration = stateMigrationsPath + "/000001_state_base.up.sql"

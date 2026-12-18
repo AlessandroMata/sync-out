@@ -46,24 +46,23 @@ func (m *TargetBypassMatcher) ShouldBypass(target string) bool {
 	host = strings.ToLower(host)
 	addr, hasAddr := parseAddrForBypass(host)
 	for _, rule := range m.rules {
-		switch {
-		case rule.local:
-			if isLocalBypassHost(host) {
-				return true
-			}
-		case rule.cidr.IsValid():
-			if hasAddr && rule.cidr.Contains(addr) {
-				return true
-			}
-		case rule.glob != nil:
-			if rule.glob.MatchString(host) {
-				return true
-			}
-		case rule.exact != "":
-			if host == rule.exact {
-				return true
-			}
+		if rule.matches(host, addr, hasAddr) {
+			return true
 		}
+	}
+	return false
+}
+
+func (rule targetBypassRule) matches(host string, addr netip.Addr, hasAddr bool) bool {
+	switch {
+	case rule.local:
+		return isLocalBypassHost(host)
+	case rule.cidr.IsValid():
+		return hasAddr && rule.cidr.Contains(addr)
+	case rule.glob != nil:
+		return rule.glob.MatchString(host)
+	case rule.exact != "":
+		return host == rule.exact
 	}
 	return false
 }

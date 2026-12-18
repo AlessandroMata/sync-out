@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Resinat/Resin/internal/netutil"
 	"github.com/Resinat/Resin/internal/platform"
 	"github.com/robfig/cron/v3"
 )
@@ -45,6 +46,7 @@ type EnvConfig struct {
 	ProxyTransportMaxIdleConnsPerHost               int
 	ProxyTransportIdleConnTimeout                   time.Duration
 	ProxyBypassRules                                []string
+	AllowedCIDRs                                    []string
 
 	// Request log
 	RequestLogQueueSize           int
@@ -129,6 +131,10 @@ func LoadEnvConfig() (*EnvConfig, error) {
 	cfg.ProxyTransportMaxIdleConnsPerHost = envInt("RESIN_PROXY_TRANSPORT_MAX_IDLE_CONNS_PER_HOST", 64, &errs)
 	cfg.ProxyTransportIdleConnTimeout = envDuration("RESIN_PROXY_TRANSPORT_IDLE_CONN_TIMEOUT", 90*time.Second, &errs)
 	cfg.ProxyBypassRules = envDelimitedStringSlice("RESIN_PROXY_BYPASS", []string{})
+	cfg.AllowedCIDRs = envDelimitedStringSlice("RESIN_ALLOWED_CIDRS", []string{})
+	if _, err := netutil.ParseCIDRs(cfg.AllowedCIDRs); err != nil {
+		errs = append(errs, "RESIN_ALLOWED_CIDRS: "+err.Error())
+	}
 
 	// --- Request log ---
 	cfg.RequestLogQueueSize = envInt("RESIN_REQUEST_LOG_QUEUE_SIZE", 8192, &errs)

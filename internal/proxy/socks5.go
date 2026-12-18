@@ -25,6 +25,7 @@ const (
 	socks5AddressTypeIPv6         = 0x04
 	socks5ReplySucceeded          = 0x00
 	socks5ReplyGeneralFailure     = 0x01
+	socks5ReplyNotAllowed         = 0x02
 	socks5ReplyCommandUnsupported = 0x07
 	socks5ReplyAddressUnsupported = 0x08
 	socks5UserPassVersion         = 0x01
@@ -43,6 +44,7 @@ type Socks5InboundConfig struct {
 	Events           EventEmitter
 	MetricsSink      MetricsEventSink
 	ProxyBypassRules []string
+	DestPolicy       *DestPolicy
 }
 
 // Socks5Inbound implements SOCKS5 CONNECT over a raw TCP connection.
@@ -73,6 +75,7 @@ func NewSocks5Inbound(cfg Socks5InboundConfig) *Socks5Inbound {
 			health:      cfg.Health,
 			metricsSink: cfg.MetricsSink,
 			bypass:      NewTargetBypassMatcher(cfg.ProxyBypassRules),
+			dest:        cfg.DestPolicy,
 		},
 		events: ev,
 	}
@@ -117,9 +120,11 @@ func (s *Socks5Inbound) ServeConnContext(baseCtx context.Context, conn net.Conn)
 	lifecycle.setAccount(handshake.account)
 	defer lifecycle.finish()
 
+	tunnel := s.tunnel
+	tunnel.origin = conn.RemoteAddr().String()
 	prepare := prepareConnectTunnel(
 		baseCtx,
-		s.tunnel,
+		tunnel,
 		handshake.platformName,
 		handshake.account,
 		handshake.target,
@@ -135,7 +140,11 @@ func (s *Socks5Inbound) ServeConnContext(baseCtx context.Context, conn net.Conn)
 				lifecycle.setUpstreamError(prepare.upstreamStage, prepare.upstreamErr)
 			}
 			lifecycle.setNetOK(false)
-			_ = writeSocks5Reply(conn, socks5ReplyGeneralFailure, nil)
+			reply := byte(socks5ReplyGeneralFailure)
+			if prepare.proxyErr == ErrDestinationBlocked {
+				reply = socks5ReplyNotAllowed
+			}
+			_ = writeSocks5Reply(conn, reply, nil)
 		} else if prepare.canceled {
 			lifecycle.setNetOK(true)
 		}

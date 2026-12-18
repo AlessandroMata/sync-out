@@ -26,6 +26,7 @@ type ForwardProxyConfig struct {
 	OutboundTransport OutboundTransportConfig
 	TransportPool     *OutboundTransportPool
 	ProxyBypassRules  []string
+	DestPolicy        *DestPolicy
 }
 
 // ForwardProxy implements an HTTP forward proxy with Proxy-Authorization
@@ -43,6 +44,7 @@ type ForwardProxy struct {
 	directTransport   *http.Transport
 	directOnce        sync.Once
 	bypass            *TargetBypassMatcher
+	dest              *DestPolicy
 }
 
 // NewForwardProxy creates a new forward proxy handler.
@@ -66,6 +68,7 @@ func NewForwardProxy(cfg ForwardProxyConfig) *ForwardProxy {
 		transportConfig: transportCfg,
 		transportPool:   transportPool,
 		bypass:          NewTargetBypassMatcher(cfg.ProxyBypassRules),
+		dest:            cfg.DestPolicy,
 	}
 }
 
@@ -229,7 +232,14 @@ func (p *ForwardProxy) handleHTTP(w http.ResponseWriter, r *http.Request) {
 	var route routing.RouteResult
 	var hasRoute bool
 	var transport *http.Transport
-	if p.bypass != nil && p.bypass.ShouldBypass(r.Host) {
+	destAction := p.dest.Decide(r.Host, httpDefaultPort(r.URL.Scheme), r.RemoteAddr)
+	if destAction == DestActionBlock {
+		lifecycle.setProxyError(ErrDestinationBlocked)
+		lifecycle.setHTTPStatus(ErrDestinationBlocked.HTTPCode)
+		writeProxyError(w, ErrDestinationBlocked)
+		return
+	}
+	if destAction == DestActionDirect || (p.bypass != nil && p.bypass.ShouldBypass(r.Host)) {
 		transport = p.directHTTPTransport()
 	} else {
 		routed, routeErr := resolveRoutedOutbound(p.router, p.pool, platName, account, r.Host)
@@ -342,6 +352,8 @@ func (p *ForwardProxy) handleCONNECT(w http.ResponseWriter, r *http.Request) {
 			health:      p.health,
 			metricsSink: p.metricsSink,
 			bypass:      p.bypass,
+			dest:        p.dest,
+			origin:      r.RemoteAddr,
 		},
 		platName,
 		account,
@@ -429,4 +441,11 @@ func shouldRecordForwardCopyFailure(r *http.Request, copyErr error) bool {
 		return false
 	}
 	return classifyUpstreamError(copyErr) != nil
+}
+
+func httpDefaultPort(scheme string) int {
+	if strings.EqualFold(scheme, "https") {
+		return 443
+	}
+	return 80
 }
