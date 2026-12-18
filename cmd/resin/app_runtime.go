@@ -499,6 +499,12 @@ func (a *resinApp) buildNetworkServers(engine *state.StateEngine) error {
 	if err := endpointManager.ApplyEndpoint(defaultEndpoint); err != nil {
 		return fmt.Errorf("default endpoint listen: %w", err)
 	}
+	if p := a.envCfg.ProxyOnlyPort; p != 0 {
+		if err := endpointManager.ApplyEndpoint(newProxyOnlyEndpoint(p, a.envCfg.AllowedCIDRs)); err != nil {
+			endpointManager.RemoveEndpoint(service.DefaultEndpointID)
+			return fmt.Errorf("proxy-only endpoint listen: %w", err)
+		}
+	}
 	if err := restorePersistedEndpoints(engine, endpointManager); err != nil {
 		endpointManager.RemoveEndpoint(service.DefaultEndpointID)
 		return fmt.Errorf("load endpoints: %w", err)

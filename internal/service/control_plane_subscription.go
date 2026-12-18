@@ -75,7 +75,7 @@ func (s *ControlPlaneService) subToResponse(sub *subscription.Subscription) Subs
 
 	nord := sub.Nord()
 	resp := SubscriptionResponse{
-		PrivateKeyConfigured:    nord.PrivateKey != "",
+		PrivateKeyConfigured:    os.Getenv(subscription.NordPrivateKeyEnv) != "",
 		CountryID:               nord.CountryID,
 		MaxConnections:          nord.MaxConnections,
 		ID:                      sub.ID,
@@ -153,11 +153,8 @@ type CreateSubscriptionRequest struct {
 }
 
 // buildNordConfig applies optional overrides on base and validates the result.
-// A nil/empty private key keeps the current one (it can also come from env).
-func buildNordConfig(base subscription.NordConfig, key *string, country, maxConns *int) (subscription.NordConfig, *ServiceError) {
-	if key != nil && strings.TrimSpace(*key) != "" {
-		base.PrivateKey = strings.TrimSpace(*key)
-	}
+// The private key is never stored: it comes only from RESIN_NORDVPN_PRIVATE_KEY.
+func buildNordConfig(base subscription.NordConfig, country, maxConns *int) (subscription.NordConfig, *ServiceError) {
 	if country != nil {
 		base.CountryID = *country
 	}
@@ -167,8 +164,8 @@ func buildNordConfig(base subscription.NordConfig, key *string, country, maxConn
 	if base.MaxConnections == 0 {
 		base.MaxConnections = subscription.NordDefaultMaxConnections
 	}
-	if base.PrivateKey == "" && os.Getenv(subscription.NordPrivateKeyEnv) == "" {
-		return base, invalidArg("private_key is required for nordvpn subscription")
+	if os.Getenv(subscription.NordPrivateKeyEnv) == "" {
+		return base, invalidArg(subscription.NordPrivateKeyEnv + " is required for nordvpn subscription")
 	}
 	if base.CountryID <= 0 {
 		return base, invalidArg("country_id: must be a positive integer")
@@ -231,11 +228,14 @@ func (s *ControlPlaneService) CreateSubscription(req CreateSubscriptionRequest) 
 			return nil, invalidArg("url is not allowed for local subscription")
 		}
 	case subscription.SourceTypeNordVPN:
+		if req.PrivateKey != nil {
+			return nil, errChaveSoPorEnv()
+		}
 		if (req.URL != nil && strings.TrimSpace(*req.URL) != "") || (req.Content != nil && strings.TrimSpace(*req.Content) != "") {
 			return nil, invalidArg("url and content are not allowed for nordvpn subscription")
 		}
 		var verr *ServiceError
-		nord, verr = buildNordConfig(subscription.NordConfig{}, req.PrivateKey, req.CountryID, req.MaxConnections)
+		nord, verr = buildNordConfig(subscription.NordConfig{}, req.CountryID, req.MaxConnections)
 		if verr != nil {
 			return nil, verr
 		}
@@ -309,7 +309,6 @@ func (s *ControlPlaneService) CreateSubscription(req CreateSubscriptionRequest) 
 		SourceType:                sourceType,
 		URL:                       subURL,
 		Content:                   content,
-		NordPrivateKey:            nord.PrivateKey,
 		NordCountryID:             nord.CountryID,
 		NordMaxConnections:        nord.MaxConnections,
 		UpdateIntervalNs:          int64(updateInterval),
@@ -460,9 +459,8 @@ func (s *ControlPlaneService) updateSubscriptionLocked(sub *subscription.Subscri
 	}
 
 	newNord := sub.Nord()
-	nordPrivateKey, hasKey, err := patch.optionalString("private_key")
-	if err != nil {
-		return nil, err
+	if _, ok := patch["private_key"]; ok {
+		return nil, errChaveSoPorEnv()
 	}
 	countryID, hasCountry, err := patch.optionalInt("country_id")
 	if err != nil {
@@ -473,15 +471,11 @@ func (s *ControlPlaneService) updateSubscriptionLocked(sub *subscription.Subscri
 		return nil, err
 	}
 	nordChanged := false
-	if hasKey || hasCountry || hasMax {
+	if hasCountry || hasMax {
 		if sourceType != subscription.SourceTypeNordVPN {
 			return nil, invalidArg("private_key/country_id/max_connections: only allowed for nordvpn subscription")
 		}
-		var kp *string
 		var cp, mp *int
-		if hasKey {
-			kp = &nordPrivateKey
-		}
 		if hasCountry {
 			cp = &countryID
 		}
@@ -489,7 +483,7 @@ func (s *ControlPlaneService) updateSubscriptionLocked(sub *subscription.Subscri
 			mp = &maxConns
 		}
 		var verr *ServiceError
-		if newNord, verr = buildNordConfig(newNord, kp, cp, mp); verr != nil {
+		if newNord, verr = buildNordConfig(newNord, cp, mp); verr != nil {
 			return nil, verr
 		}
 		nordChanged = newNord != sub.Nord()
@@ -579,7 +573,6 @@ func (s *ControlPlaneService) updateSubscriptionLocked(sub *subscription.Subscri
 		SourceType:                sourceType,
 		URL:                       newURL,
 		Content:                   newContent,
-		NordPrivateKey:            newNord.PrivateKey,
 		NordCountryID:             newNord.CountryID,
 		NordMaxConnections:        newNord.MaxConnections,
 		UpdateIntervalNs:          newInterval,
@@ -744,4 +737,9 @@ func shouldCleanupSubscriptionNode(entry *node.NodeEntry) bool {
 		return false
 	}
 	return entry.IsCircuitOpen() || (!entry.HasOutbound() && entry.GetLastError() != "")
+}
+
+// errChaveSoPorEnv rejects any attempt to send the NordVPN key through the API.
+func errChaveSoPorEnv() *ServiceError {
+	return &ServiceError{Code: "chave_so_por_env", Message: "NordVPN private key is set only via " + subscription.NordPrivateKeyEnv}
 }

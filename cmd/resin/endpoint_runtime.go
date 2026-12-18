@@ -314,3 +314,20 @@ func (g *endpointSocksGate) ServeConnContext(ctx context.Context, conn net.Conn)
 	})
 	g.next.ServeConnContext(ctx, conn)
 }
+
+const proxyOnlyEndpointID = "proxy-only-env"
+
+// newProxyOnlyEndpoint builds the RESIN_PROXY_ONLY_PORT listener: proxy
+// capabilities only, no API/panel (management disabled answers 404).
+func newProxyOnlyEndpoint(port int, allowedCIDRs []string) model.Endpoint {
+	return model.Endpoint{
+		ID:               proxyOnlyEndpointID,
+		Port:             port,
+		Enabled:          true,
+		AllowProxy:       true,
+		AllowHTTPForward: true,
+		AllowHTTPReverse: true,
+		AllowSOCKS5:      true,
+		AllowedCIDRs:     allowedCIDRs,
+	}
+}

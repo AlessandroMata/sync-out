@@ -231,13 +231,11 @@ function NordFields({
         <label className="field-label" htmlFor={`${idPrefix}-sub-nord-key`}>
           {t("NordVPN 私钥")}
         </label>
-        <Input
-          id={`${idPrefix}-sub-nord-key`}
-          type="password"
-          autoComplete="off"
-          placeholder={keyConfigured ? t("已配置，留空则不修改") : ""}
-          {...form.register("private_key")}
-        />
+        <p id={`${idPrefix}-sub-nord-key`} className="field-hint">
+          {keyConfigured
+            ? t("由环境变量设置 (RESIN_NORDVPN_PRIVATE_KEY)")
+            : t("未设置：请配置环境变量 RESIN_NORDVPN_PRIVATE_KEY")}
+        </p>
       </div>
       <div className="field-group">
         <label className="field-label" htmlFor={`${idPrefix}-sub-nord-country`}>
@@ -486,7 +484,6 @@ export function SubscriptionPage() {
           ? {
               country_id: Number(formData.country_id),
               max_connections: Number(formData.max_connections),
-              ...(formData.private_key.trim() ? { private_key: formData.private_key.trim() } : {}),
             }
           : formData.source_type === "remote"
             ? { url: formData.url.trim() }
@@ -645,7 +642,6 @@ export function SubscriptionPage() {
       chain_relay: values.chain_mode === "relay",
       ...(values.source_type === "nordvpn"
         ? {
-            private_key: values.private_key.trim(),
             country_id: Number(values.country_id),
             max_connections: Number(values.max_connections),
           }

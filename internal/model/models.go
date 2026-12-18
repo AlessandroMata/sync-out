@@ -25,7 +25,6 @@ type Subscription struct {
 	SourceType                string `json:"source_type"`
 	URL                       string `json:"url"`
 	Content                   string `json:"content"`
-	NordPrivateKey            string `json:"-"`
 	NordCountryID             int    `json:"nord_country_id"`
 	NordMaxConnections        int    `json:"nord_max_connections"`
 	UpdateIntervalNs          int64  `json:"update_interval_ns"`

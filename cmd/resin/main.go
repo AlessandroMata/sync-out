@@ -375,7 +375,7 @@ func bootstrapTopology(
 		sub.SetFetchConfig(ms.URL, ms.UpdateIntervalNs)
 		sub.SetSourceType(ms.SourceType)
 		sub.SetContent(ms.Content)
-		sub.SetNord(subscription.NordConfig{PrivateKey: ms.NordPrivateKey, CountryID: ms.NordCountryID, MaxConnections: ms.NordMaxConnections})
+		sub.SetNord(subscription.NordConfig{CountryID: ms.NordCountryID, MaxConnections: ms.NordMaxConnections})
 		sub.SetIncrementalAliveNodes(ms.IncrementalAliveNodes)
 		sub.SetDefaultRoutingDisabled(ms.DefaultRoutingDisabled)
 		sub.SetTipo(ms.Tipo)
