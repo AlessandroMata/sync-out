@@ -124,7 +124,7 @@ func prepareConnectTunnel(
 	var upstreamBase net.Conn = rawConn
 	if deps.metricsSink != nil {
 		deps.metricsSink.OnConnectionLifecycle(ConnectionOutbound, ConnectionOpen)
-		upstreamBase = newCountingConn(rawConn, deps.metricsSink)
+		upstreamBase = newNodeCountingConn(rawConn, deps.metricsSink, nodeHashRaw)
 	}
 
 	upstreamConn := newTLSLatencyConn(upstreamBase, func(latency time.Duration) {

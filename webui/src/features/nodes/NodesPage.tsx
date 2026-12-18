@@ -261,6 +261,12 @@ function regionToFlag(region: string | undefined): string {
   return name ? `${flag} ${code} (${name})` : `${flag} ${code}`;
 }
 
+function formatRate(bytesPerSec: number): string {
+  if (bytesPerSec >= 1024 * 1024) return `${(bytesPerSec / 1024 / 1024).toFixed(1)} MB/s`;
+  if (bytesPerSec >= 1024) return `${(bytesPerSec / 1024).toFixed(0)} KB/s`;
+  return `${bytesPerSec} B/s`;
+}
+
 export function NodesPage() {
   const { locale, t } = useI18n();
   const location = useLocation();
@@ -320,7 +326,7 @@ export function NodesPage() {
         limit: pageSize,
         offset: page * pageSize,
       }),
-    refetchInterval: 30_000,
+    refetchInterval: 3_000,
     placeholderData: (prev) => prev,
   });
 
@@ -593,6 +599,29 @@ export function NodesPage() {
           <div style={{ maxWidth: "100px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={val}>
             {val}
           </div>
+        );
+      },
+    }),
+    col.display({
+      id: "active_connections",
+      header: t("连接数"),
+      cell: (info) => {
+        const n = info.row.original.active_connections ?? 0;
+        return <span style={{ fontWeight: n > 0 ? 600 : 400 }}>{n}</span>;
+      },
+    }),
+    col.display({
+      id: "traffic",
+      header: t("流量"),
+      cell: (info) => {
+        const node = info.row.original;
+        const rx = node.rx_bytes_per_sec ?? 0;
+        const tx = node.tx_bytes_per_sec ?? 0;
+        const busy = rx + tx > 0;
+        return (
+          <span style={{ whiteSpace: "nowrap", color: busy ? "var(--success, #16a34a)" : undefined }} title={`↓ ${formatRate(rx)} ↑ ${formatRate(tx)}`}>
+            ↓ {formatRate(rx)} ↑ {formatRate(tx)}
+          </span>
         );
       },
     }),

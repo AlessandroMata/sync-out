@@ -90,7 +90,7 @@ func (p *OutboundTransportPool) Get(
 		if loaded {
 			retired = current.transport
 		}
-		return outboundTransportEntry{version: version, transport: p.newReusableOutboundTransport(ob, sink)}, xsync.UpdateOp
+		return outboundTransportEntry{version: version, transport: p.newReusableOutboundTransport(hash, ob, sink)}, xsync.UpdateOp
 	})
 	if retired != nil {
 		retired.CloseIdleConnections()
@@ -128,7 +128,7 @@ func (p *OutboundTransportPool) CloseAll() {
 	p.transports.Clear()
 }
 
-func (p *OutboundTransportPool) newReusableOutboundTransport(ob adapter.Outbound, sink MetricsEventSink) *http.Transport {
+func (p *OutboundTransportPool) newReusableOutboundTransport(hash node.Hash, ob adapter.Outbound, sink MetricsEventSink) *http.Transport {
 	return &http.Transport{
 		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
 			conn, err := ob.DialContext(netutil.WithoutHTTPTrace(ctx), network, M.ParseSocksaddr(addr))
@@ -137,7 +137,7 @@ func (p *OutboundTransportPool) newReusableOutboundTransport(ob adapter.Outbound
 			}
 			if sink != nil {
 				sink.OnConnectionLifecycle(ConnectionOutbound, ConnectionOpen)
-				conn = newCountingConn(conn, sink)
+				conn = newNodeCountingConn(conn, sink, hash)
 			}
 			return conn, nil
 		},

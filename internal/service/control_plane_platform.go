@@ -11,6 +11,7 @@ import (
 
 	"github.com/Resinat/Resin/internal/model"
 	"github.com/Resinat/Resin/internal/node"
+	"github.com/Resinat/Resin/internal/nodestats"
 	"github.com/Resinat/Resin/internal/platform"
 	"github.com/Resinat/Resin/internal/state"
 )
@@ -608,6 +609,9 @@ type NodeSummary struct {
 	ReferenceLatencyMs               *float64  `json:"reference_latency_ms,omitempty"`
 	LastEgressUpdateAttempt          string    `json:"last_egress_update_attempt,omitempty"`
 	Tags                             []NodeTag `json:"tags"`
+	ActiveConnections                int64     `json:"active_connections"`
+	RxBytesPerSec                    int64     `json:"rx_bytes_per_sec"`
+	TxBytesPerSec                    int64     `json:"tx_bytes_per_sec"`
 }
 
 // IsHealthyAndEnabled follows the node-summary health rule used by API/UI
@@ -633,6 +637,7 @@ func (s *ControlPlaneService) nodeEntryToSummary(h node.Hash, entry *node.NodeEn
 		LastError:    entry.GetLastError(),
 		FailureCount: int(entry.FailureCount.Load()),
 	}
+	ns.ActiveConnections, ns.RxBytesPerSec, ns.TxBytesPerSec = nodestats.Snapshot(h)
 
 	if s != nil && s.Pool != nil {
 		ns.Enabled = !s.Pool.IsNodeDisabled(h)

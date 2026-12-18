@@ -79,7 +79,7 @@ func TestOutboundDialPreservesContextWithoutOuterHTTPTrace(t *testing.T) {
 		}
 		return nil, errors.New("dial failed")
 	}}
-	transport := newOutboundTransportPool().newReusableOutboundTransport(ob, nil)
+	transport := newOutboundTransportPool().newReusableOutboundTransport(node.Hash{}, ob, nil)
 	_, _ = transport.DialContext(ctx, "tcp", "example.com:443")
 	cancel()
 	if dialContext == nil || dialContext.Err() != context.Canceled {

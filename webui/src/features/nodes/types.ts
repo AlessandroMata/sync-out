@@ -24,6 +24,9 @@ export type NodeSummary = {
   last_authority_latency_probe_attempt?: string;
   last_egress_update_attempt?: string;
   tags: NodeTag[];
+  active_connections?: number;
+  rx_bytes_per_sec?: number;
+  tx_bytes_per_sec?: number;
 };
 
 export type PageResponse<T> = {

@@ -4,6 +4,9 @@ import (
 	"net"
 	"sync/atomic"
 	"time"
+
+	"github.com/Resinat/Resin/internal/node"
+	"github.com/Resinat/Resin/internal/nodestats"
 )
 
 // trafficFlushThreshold is the byte count at which a countingConn emits
@@ -32,7 +35,8 @@ type MetricsEventSink interface {
 // and on Close (for the remainder).
 type countingConn struct {
 	net.Conn
-	sink MetricsEventSink
+	sink  MetricsEventSink
+	stats *nodestats.Counters // per-node live counters; nil for direct (non-node) conns
 
 	pendingRead  atomic.Int64
 	pendingWrite atomic.Int64
@@ -47,10 +51,21 @@ func newCountingConn(conn net.Conn, sink MetricsEventSink) *countingConn {
 	}
 }
 
+// newNodeCountingConn is newCountingConn plus the per-node live counters.
+func newNodeCountingConn(conn net.Conn, sink MetricsEventSink, h node.Hash) *countingConn {
+	c := newCountingConn(conn, sink)
+	c.stats = nodestats.For(h)
+	c.stats.Active.Add(1)
+	return c
+}
+
 func (c *countingConn) Upstream() any { return c.Conn }
 
 func (c *countingConn) Read(b []byte) (int, error) {
 	n, err := c.Conn.Read(b)
+	if n > 0 && c.stats != nil {
+		c.stats.Rx.Add(int64(n))
+	}
 	if n > 0 {
 		total := c.pendingRead.Add(int64(n))
 		if total >= trafficFlushThreshold {
@@ -64,6 +79,9 @@ func (c *countingConn) Read(b []byte) (int, error) {
 
 func (c *countingConn) Write(b []byte) (int, error) {
 	n, err := c.Conn.Write(b)
+	if n > 0 && c.stats != nil {
+		c.stats.Tx.Add(int64(n))
+	}
 	if n > 0 {
 		total := c.pendingWrite.Add(int64(n))
 		if total >= trafficFlushThreshold {
@@ -105,6 +123,9 @@ func (c *countingConn) Close() error {
 	}
 	// Flush remaining bytes.
 	c.flushPendingTraffic()
+	if c.stats != nil {
+		c.stats.Active.Add(-1)
+	}
 	c.sink.OnConnectionLifecycle(ConnectionOutbound, ConnectionClose)
 	return c.Conn.Close()
 }
