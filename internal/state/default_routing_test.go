@@ -13,7 +13,7 @@ func TestSubscriptionDefaultRoutingMigrationAndPersistence(t *testing.T) {
 	if err := repo.UpsertSubscription(sub); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"000013_subscription_nordvpn.down.sql", "000012_node_routing.down.sql", "000011_subscription_default_routing.down.sql"} {
+	for _, name := range []string{"000015_firewall.down.sql", "000013_subscription_nordvpn.down.sql", "000012_node_routing.down.sql", "000011_subscription_default_routing.down.sql"} {
 		down, err := migrationsFS.ReadFile("migrations/state/" + name)
 		if err != nil {
 			t.Fatal(err)

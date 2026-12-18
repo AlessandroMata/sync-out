@@ -14,6 +14,8 @@ function normalizeEndpoint(raw: Endpoint): Endpoint {
     allow_http_forward: Boolean(raw.allow_http_forward),
     allow_http_reverse: Boolean(raw.allow_http_reverse),
     allow_socks5: Boolean(raw.allow_socks5),
+    allowed_cidrs: Array.isArray(raw.allowed_cidrs) ? raw.allowed_cidrs : [],
+    blocked_connections: Number(raw.blocked_connections) || 0,
     source: raw.source || "database",
     read_only: Boolean(raw.read_only),
     status: raw.status || "inactive",

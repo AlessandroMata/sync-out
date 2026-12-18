@@ -85,6 +85,11 @@ func NewServerWithAddress(
 		authed.Handle("POST /api/v1/platforms/{id}/actions/reset-to-default", HandleResetPlatform(cp))
 		authed.Handle("POST /api/v1/platforms/{id}/actions/rebuild-routable-view", HandleRebuildPlatform(cp))
 
+		// Destination rules (firewall).
+		authed.Handle("GET /api/v1/regras-destino", HandleGetDestRules(cp))
+		authed.Handle("PUT /api/v1/regras-destino", HandlePutDestRules(cp))
+		authed.Handle("GET /api/v1/regras-destino/bloqueios-recentes", HandleRecentDestBlocks(cp))
+
 		// Endpoints.
 		authed.Handle("GET /api/v1/endpoints", HandleListEndpoints(cp))
 		authed.Handle("POST /api/v1/endpoints", HandleCreateEndpoint(cp))

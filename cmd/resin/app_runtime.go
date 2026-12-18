@@ -380,7 +380,15 @@ func (a *resinApp) buildNetworkServers(engine *state.StateEngine) error {
 		StartedAt: startedAt,
 	}
 
+	destPolicy := proxy.NewDestPolicy()
+	if rules, defaultAction, err := engine.ListDestRules(); err != nil {
+		log.Printf("load destination rules: %v", err)
+	} else {
+		destPolicy.Set(rules, defaultAction)
+	}
+
 	cpService := &service.ControlPlaneService{
+		DestPolicy:     destPolicy,
 		RuntimeCfg:     a.runtimeCfg,
 		EnvCfg:         a.envCfg,
 		Engine:         engine,
@@ -432,6 +440,7 @@ func (a *resinApp) buildNetworkServers(engine *state.StateEngine) error {
 		OutboundTransport: outboundTransportCfg,
 		TransportPool:     a.transportPool,
 		ProxyBypassRules:  a.envCfg.ProxyBypassRules,
+		DestPolicy:        destPolicy,
 	})
 
 	reverseProxy := proxy.NewReverseProxy(proxy.ReverseProxyConfig{
@@ -446,6 +455,7 @@ func (a *resinApp) buildNetworkServers(engine *state.StateEngine) error {
 		OutboundTransport: outboundTransportCfg,
 		TransportPool:     a.transportPool,
 		ProxyBypassRules:  a.envCfg.ProxyBypassRules,
+		DestPolicy:        destPolicy,
 	})
 	socks5Inbound := proxy.NewSocks5Inbound(proxy.Socks5InboundConfig{
 		ProxyToken:       a.envCfg.ProxyToken,
@@ -455,6 +465,7 @@ func (a *resinApp) buildNetworkServers(engine *state.StateEngine) error {
 		Events:           proxyEvents,
 		MetricsSink:      a.metricsManager,
 		ProxyBypassRules: a.envCfg.ProxyBypassRules,
+		DestPolicy:       destPolicy,
 	})
 
 	endpointManager := newEndpointRuntimeManager(
@@ -469,6 +480,7 @@ func (a *resinApp) buildNetworkServers(engine *state.StateEngine) error {
 	)
 	cpService.EndpointRuntime = endpointManager
 	defaultEndpoint := service.NewDefaultEndpoint(a.envCfg.ResinPort)
+	defaultEndpoint.AllowedCIDRs = a.envCfg.AllowedCIDRs
 	if err := endpointManager.ApplyEndpoint(defaultEndpoint); err != nil {
 		return fmt.Errorf("default endpoint listen: %w", err)
 	}

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/Resinat/Resin/internal/model"
+	"github.com/Resinat/Resin/internal/netutil"
 	"github.com/Resinat/Resin/internal/proxy"
 	"github.com/Resinat/Resin/internal/service"
 )
@@ -21,6 +22,7 @@ type managedEndpointRuntime struct {
 	server   *inboundDemuxServer
 	listener net.Listener
 	started  bool
+	blocked  atomic.Int64
 }
 
 func (r *managedEndpointRuntime) current() model.Endpoint {
@@ -32,6 +34,32 @@ func (r *managedEndpointRuntime) current() model.Endpoint {
 		return model.Endpoint{}
 	}
 	return *endpoint
+}
+
+// cidrListener drops connections whose remote IP is outside the endpoint's
+// allowed_cidrs (read live, so PATCH takes effect without rebinding).
+type cidrListener struct {
+	net.Listener
+	runtime *managedEndpointRuntime
+}
+
+func (l *cidrListener) Accept() (net.Conn, error) {
+	for {
+		conn, err := l.Listener.Accept()
+		if err != nil {
+			return nil, err
+		}
+		cidrs := l.runtime.current().AllowedCIDRs
+		if len(cidrs) == 0 {
+			return conn, nil
+		}
+		prefixes, parseErr := netutil.ParseCIDRs(cidrs)
+		if parseErr == nil && netutil.AddrAllowed(prefixes, conn.RemoteAddr()) {
+			return conn, nil
+		}
+		l.runtime.blocked.Add(1)
+		_ = conn.Close()
+	}
 }
 
 type endpointRuntimeManager struct {
@@ -103,9 +131,10 @@ func (m *endpointRuntimeManager) ApplyEndpoint(endpoint model.Endpoint) error {
 	}
 	listener = proxy.NewCountingListener(listener, m.metricsSink)
 
-	runtime := &managedEndpointRuntime{listener: listener}
+	runtime := &managedEndpointRuntime{}
 	copy := endpoint
 	runtime.config.Store(&copy)
+	runtime.listener = &cidrListener{Listener: listener, runtime: runtime}
 	currentConfig := func() model.Endpoint { return runtime.current() }
 	httpHandler := newEndpointInboundMux(
 		currentConfig,
@@ -155,6 +184,9 @@ func (m *endpointRuntimeManager) EndpointStatus(id string) service.EndpointRunti
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	status := m.statuses[id]
+	if rt := m.runtimes[id]; rt != nil {
+		status.BlockedConnections = rt.blocked.Load()
+	}
 	if status.State == "" {
 		status.State = "inactive"
 	}

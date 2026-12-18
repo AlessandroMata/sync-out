@@ -17,6 +17,7 @@ import { Card } from "../../components/ui/Card";
 import { Input } from "../../components/ui/Input";
 import { OffsetPagination } from "../../components/ui/OffsetPagination";
 import { Switch } from "../../components/ui/Switch";
+import { Textarea } from "../../components/ui/Textarea";
 import { ToastContainer } from "../../components/ui/Toast";
 import { useToast } from "../../hooks/useToast";
 import { useI18n } from "../../i18n";
@@ -33,6 +34,7 @@ type EndpointFormState = {
   allow_http_forward: boolean;
   allow_http_reverse: boolean;
   allow_socks5: boolean;
+  allowed_cidrs: string;
 };
 
 type TranslateFn = (text: string, options?: Record<string, unknown>) => string;
@@ -53,6 +55,7 @@ const DEFAULT_FORM: EndpointFormState = {
   allow_http_forward: true,
   allow_http_reverse: true,
   allow_socks5: true,
+  allowed_cidrs: "",
 };
 
 function endpointToForm(endpoint: Endpoint | null): EndpointFormState {
@@ -69,6 +72,7 @@ function endpointToForm(endpoint: Endpoint | null): EndpointFormState {
     allow_http_forward: endpoint.allow_http_forward,
     allow_http_reverse: endpoint.allow_http_reverse,
     allow_socks5: endpoint.allow_socks5,
+    allowed_cidrs: endpoint.allowed_cidrs.join("\n"),
   };
 }
 
@@ -103,6 +107,10 @@ function parseEndpointForm(
     allow_http_forward: form.allow_http_forward,
     allow_http_reverse: form.allow_http_reverse,
     allow_socks5: form.allow_socks5,
+    allowed_cidrs: form.allowed_cidrs
+      .split(/[\s,;]+/)
+      .map((item) => item.trim())
+      .filter(Boolean),
   };
 }
 
@@ -211,6 +219,24 @@ function EndpointForm({ endpoint, endpoints, pending, onClose, onSubmit }: Endpo
             setFormError("");
           }}
         />
+      </div>
+
+      <div className="field-group field-span-2">
+        <label className="field-label" htmlFor="endpoint-allowed-cidrs">
+          {t("允许的 IP（CIDR）")}
+        </label>
+        <Textarea
+          id="endpoint-allowed-cidrs"
+          rows={3}
+          placeholder="10.0.0.0/8&#10;192.168.1.0/24&#10;2001:db8::/32"
+          disabled={readOnly}
+          value={form.allowed_cidrs}
+          onChange={(event) => {
+            setForm((current) => ({ ...current, allowed_cidrs: event.target.value }));
+            setFormError("");
+          }}
+        />
+        <p className="muted">{t("留空表示接受所有来源；不在列表内的连接会被直接关闭")}</p>
       </div>
 
       <div className="field-group field-span-2">
@@ -595,6 +621,14 @@ export function EndpointsPage() {
                     <span>{t("监听错误：{{message}}", { message: endpoint.last_error })}</span>
                   </div>
                 ) : null}
+
+                  <div className="platform-tile-facts" aria-label={t("允许的 IP（CIDR）")}>
+                    <span className="muted">
+                      {endpoint.allowed_cidrs.length > 0 ? endpoint.allowed_cidrs.join(", ") : t("所有来源")}
+                      {" · "}
+                      {t("已拦截 {{count}} 次", { count: endpoint.blocked_connections })}
+                    </span>
+                  </div>
 
                 <div className="endpoint-tile-bottom">
                   <div className="platform-tile-facts endpoint-capabilities" aria-label={t("接入能力")}>

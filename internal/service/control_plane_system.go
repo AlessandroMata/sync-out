@@ -62,12 +62,14 @@ type ControlPlaneService struct {
 	RuntimeCfg      *atomic.Pointer[config.RuntimeConfig]
 	EnvCfg          *config.EnvConfig
 	EndpointRuntime EndpointRuntime
+	DestPolicy      *proxy.DestPolicy
 	// Reconnect rebuilds a node outbound (tears down and reopens the tunnel).
 	Reconnect func(node.Hash) bool
 
 	configMu      sync.Mutex
 	configVersion int
 	endpointMu    sync.RWMutex
+	destMu        sync.Mutex
 }
 
 // ------------------------------------------------------------------

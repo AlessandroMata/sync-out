@@ -23,6 +23,8 @@ type tunnelDeps struct {
 	health      HealthRecorder
 	metricsSink MetricsEventSink
 	bypass      *TargetBypassMatcher
+	dest        *DestPolicy
+	origin      string
 }
 
 type preparedTunnel struct {
@@ -75,6 +77,12 @@ func prepareConnectTunnel(
 	account string,
 	target string,
 ) tunnelPrepareResult {
+	switch deps.dest.Decide(target, 443, deps.origin) {
+	case DestActionBlock:
+		return tunnelPrepareResult{proxyErr: ErrDestinationBlocked}
+	case DestActionDirect:
+		return prepareDirectConnectTunnel(ctx, deps, target)
+	}
 	if deps.bypass != nil && deps.bypass.ShouldBypass(target) {
 		return prepareDirectConnectTunnel(ctx, deps, target)
 	}

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -388,11 +389,13 @@ func (r *StateRepo) InsertEndpoint(endpoint model.Endpoint) error {
 	_, err := r.db.Exec(`
 		INSERT INTO endpoints (
 			id, port, enabled, allow_management, allow_proxy, require_proxy_auth_info,
-			allow_http_forward, allow_http_reverse, allow_socks5, created_at_ns, updated_at_ns
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			allow_http_forward, allow_http_reverse, allow_socks5, created_at_ns, updated_at_ns,
+			allowed_cidrs
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 	`, endpoint.ID, endpoint.Port, endpoint.Enabled, endpoint.AllowManagement, endpoint.AllowProxy,
 		endpoint.RequireProxyAuthInfo, endpoint.AllowHTTPForward, endpoint.AllowHTTPReverse,
-		endpoint.AllowSOCKS5, endpoint.CreatedAtNs, endpoint.UpdatedAtNs)
+		endpoint.AllowSOCKS5, endpoint.CreatedAtNs, endpoint.UpdatedAtNs,
+		strings.Join(endpoint.AllowedCIDRs, ","))
 	if isSQLiteUniqueConstraint(err) {
 		return fmt.Errorf("%w: endpoint id or port already exists", ErrConflict)
 	}
@@ -414,11 +417,12 @@ func (r *StateRepo) UpdateEndpoint(endpoint model.Endpoint) error {
 			allow_http_forward = ?,
 			allow_http_reverse = ?,
 			allow_socks5 = ?,
-			updated_at_ns = ?
+			updated_at_ns = ?,
+			allowed_cidrs = ?
 		WHERE id = ?
 	`, endpoint.Port, endpoint.Enabled, endpoint.AllowManagement, endpoint.AllowProxy,
 		endpoint.RequireProxyAuthInfo, endpoint.AllowHTTPForward, endpoint.AllowHTTPReverse,
-		endpoint.AllowSOCKS5, endpoint.UpdatedAtNs, endpoint.ID)
+		endpoint.AllowSOCKS5, endpoint.UpdatedAtNs, strings.Join(endpoint.AllowedCIDRs, ","), endpoint.ID)
 	if isSQLiteUniqueConstraint(err) {
 		return fmt.Errorf("%w: endpoint port already exists", ErrConflict)
 	}
@@ -452,7 +456,8 @@ func (r *StateRepo) DeleteEndpoint(id string) error {
 func (r *StateRepo) GetEndpoint(id string) (*model.Endpoint, error) {
 	row := r.db.QueryRow(`
 		SELECT id, port, enabled, allow_management, allow_proxy, require_proxy_auth_info,
-		       allow_http_forward, allow_http_reverse, allow_socks5, created_at_ns, updated_at_ns
+		       allow_http_forward, allow_http_reverse, allow_socks5, created_at_ns, updated_at_ns,
+		       allowed_cidrs
 		FROM endpoints WHERE id = ?
 	`, id)
 	endpoint, err := scanEndpoint(row.Scan)
@@ -469,7 +474,8 @@ func (r *StateRepo) GetEndpoint(id string) (*model.Endpoint, error) {
 func (r *StateRepo) ListEndpoints() ([]model.Endpoint, error) {
 	rows, err := r.db.Query(`
 		SELECT id, port, enabled, allow_management, allow_proxy, require_proxy_auth_info,
-		       allow_http_forward, allow_http_reverse, allow_socks5, created_at_ns, updated_at_ns
+		       allow_http_forward, allow_http_reverse, allow_socks5, created_at_ns, updated_at_ns,
+		       allowed_cidrs
 		FROM endpoints ORDER BY port ASC
 	`)
 	if err != nil {
@@ -494,6 +500,7 @@ func scanEndpoint(scan endpointScanner) (model.Endpoint, error) {
 	var endpoint model.Endpoint
 	var enabled, allowManagement, allowProxy, requireProxyAuthInfo int
 	var allowHTTPForward, allowHTTPReverse, allowSOCKS5 int
+	var allowedCIDRs string
 	err := scan(
 		&endpoint.ID,
 		&endpoint.Port,
@@ -506,9 +513,13 @@ func scanEndpoint(scan endpointScanner) (model.Endpoint, error) {
 		&allowSOCKS5,
 		&endpoint.CreatedAtNs,
 		&endpoint.UpdatedAtNs,
+		&allowedCIDRs,
 	)
 	if err != nil {
 		return model.Endpoint{}, err
+	}
+	if allowedCIDRs != "" {
+		endpoint.AllowedCIDRs = strings.Split(allowedCIDRs, ",")
 	}
 	endpoint.Enabled = enabled != 0
 	endpoint.AllowManagement = allowManagement != 0
@@ -666,4 +677,74 @@ func (r *StateRepo) ListNodeRouting() ([]NodeRouting, error) {
 		result = append(result, nr)
 	}
 	return result, rows.Err()
+}
+
+// --- destination rules ---
+
+// ListDestRules returns the ordered destination rules and the default action
+// ("" when never configured).
+func (r *StateRepo) ListDestRules() ([]model.DestRule, string, error) {
+	rows, err := r.db.Query(`SELECT id, position, pattern, ports, action, description FROM dest_rules ORDER BY position ASC`)
+	if err != nil {
+		return nil, "", err
+	}
+	defer rows.Close()
+	rules := make([]model.DestRule, 0)
+	for rows.Next() {
+		var rule model.DestRule
+		var ports string
+		if err := rows.Scan(&rule.ID, &rule.Order, &rule.Pattern, &ports, &rule.Action, &rule.Description); err != nil {
+			return nil, "", err
+		}
+		rule.Ports = []int{}
+		for _, field := range strings.Split(ports, ",") {
+			if n, convErr := strconv.Atoi(field); convErr == nil {
+				rule.Ports = append(rule.Ports, n)
+			}
+		}
+		rules = append(rules, rule)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, "", err
+	}
+	var def string
+	err = r.db.QueryRow(`SELECT default_action FROM dest_rules_settings WHERE id = 1`).Scan(&def)
+	if err != nil && err != sql.ErrNoRows {
+		return nil, "", err
+	}
+	return rules, def, nil
+}
+
+// ReplaceDestRules atomically replaces all destination rules and the default action.
+func (r *StateRepo) ReplaceDestRules(rules []model.DestRule, defaultAction string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	tx, err := r.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(`DELETE FROM dest_rules`); err != nil {
+		return err
+	}
+	for i, rule := range rules {
+		ports := make([]string, len(rule.Ports))
+		for j, p := range rule.Ports {
+			ports[j] = strconv.Itoa(p)
+		}
+		if _, err := tx.Exec(
+			`INSERT INTO dest_rules (id, position, pattern, ports, action, description) VALUES (?, ?, ?, ?, ?, ?)`,
+			rule.ID, i, rule.Pattern, strings.Join(ports, ","), rule.Action, rule.Description,
+		); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.Exec(
+		`INSERT INTO dest_rules_settings (id, default_action) VALUES (1, ?)
+		 ON CONFLICT(id) DO UPDATE SET default_action = excluded.default_action`, defaultAction,
+	); err != nil {
+		return err
+	}
+	return tx.Commit()
 }

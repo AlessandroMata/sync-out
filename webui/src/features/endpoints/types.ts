@@ -10,6 +10,8 @@ export type Endpoint = {
   allow_http_forward: boolean;
   allow_http_reverse: boolean;
   allow_socks5: boolean;
+  allowed_cidrs: string[];
+  blocked_connections: number;
   source: "environment" | "database" | string;
   read_only: boolean;
   status: EndpointStatus;
@@ -27,6 +29,7 @@ export type EndpointInput = {
   allow_http_forward: boolean;
   allow_http_reverse: boolean;
   allow_socks5: boolean;
+  allowed_cidrs: string[];
 };
 
 export type EndpointPatch = Partial<EndpointInput>;

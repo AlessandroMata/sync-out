@@ -2,8 +2,10 @@ package main
 
 import (
 	"context"
+	"errors"
 	"net"
 	"path/filepath"
+	"strconv"
 	"testing"
 	"time"
 
@@ -98,4 +100,53 @@ func reserveTestPorts(t *testing.T, count int) []int {
 		}
 	}
 	return ports
+}
+
+func TestEndpointAllowedCIDRsDropsOutsiders(t *testing.T) {
+	port := reserveTestPorts(t, 1)[0]
+	manager := newEndpointRuntimeManager("127.0.0.1", "", nil, nil, nil, nil, nil, nil)
+	endpoint := model.Endpoint{ID: "fw", Port: port, Enabled: true, AllowedCIDRs: []string{"10.0.0.0/8"}}
+	if err := manager.ApplyEndpoint(endpoint); err != nil {
+		t.Fatalf("ApplyEndpoint: %v", err)
+	}
+	_ = manager.Start()
+	defer manager.Shutdown(context.Background())
+
+	addr := net.JoinHostPort("127.0.0.1", strconv.Itoa(port))
+	conn, err := net.Dial("tcp", addr)
+	if err != nil {
+		t.Fatalf("dial: %v", err)
+	}
+	conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+	if _, err := conn.Read(make([]byte, 1)); err == nil {
+		t.Fatal("expected connection closed without reply")
+	}
+	conn.Close()
+	deadline := time.Now().Add(2 * time.Second)
+	for manager.EndpointStatus("fw").BlockedConnections != 1 && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if got := manager.EndpointStatus("fw").BlockedConnections; got != 1 {
+		t.Fatalf("BlockedConnections = %d, want 1", got)
+	}
+
+	// Live update: allow loopback; connection must now stay open.
+	endpoint.AllowedCIDRs = []string{"127.0.0.0/8", "::1/128"}
+	if err := manager.ApplyEndpoint(endpoint); err != nil {
+		t.Fatalf("re-ApplyEndpoint: %v", err)
+	}
+	conn, err = net.Dial("tcp", addr)
+	if err != nil {
+		t.Fatalf("dial: %v", err)
+	}
+	defer conn.Close()
+	conn.SetReadDeadline(time.Now().Add(300 * time.Millisecond))
+	if _, err := conn.Read(make([]byte, 1)); err == nil || !isTimeout(err) {
+		t.Fatalf("allowed client should not be dropped, err=%v", err)
+	}
+}
+
+func isTimeout(err error) bool {
+	var ne net.Error
+	return errors.As(err, &ne) && ne.Timeout()
 }
