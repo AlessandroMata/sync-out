@@ -63,7 +63,7 @@ type Efetivo struct {
 var DefaultLimites = Limites{VagasPorIP: 1, TetoDiarioPorIP: 500, DescansoMinutos: 15, IntervaloS: 5}
 
 var (
-	reChave = regexp.MustCompile(`^\d\.\d\d:[A-Z_]+$`)
+	reChave = regexp.MustCompile(`^\d\.\d\d:[A-Z0-9_]+$`)
 	reHost  = regexp.MustCompile(`^(\*\.)?[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$`)
 )
 
