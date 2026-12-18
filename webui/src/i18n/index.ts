@@ -7,7 +7,12 @@ import {
   persistLocale,
   setCurrentLocale,
 } from "./locale";
-import { buildZhTranslations, EN_TRANSLATIONS, translateDocumentTitle } from "./translations";
+import {
+  buildZhTranslations,
+  EN_TRANSLATIONS,
+  PT_TRANSLATIONS,
+  translateDocumentTitle,
+} from "./translations";
 
 const initialLocale = detectInitialLocale();
 setCurrentLocale(initialLocale);
@@ -15,13 +20,16 @@ setCurrentLocale(initialLocale);
 void i18next.use(initReactI18next).init({
   lng: initialLocale,
   fallbackLng: DEFAULT_LOCALE,
-  supportedLngs: ["zh-CN", "en-US"],
+  supportedLngs: ["zh-CN", "en-US", "pt-BR"],
   resources: {
     "zh-CN": {
       translation: buildZhTranslations(),
     },
     "en-US": {
       translation: EN_TRANSLATIONS as Record<string, string>,
+    },
+    "pt-BR": {
+      translation: PT_TRANSLATIONS as Record<string, string>,
     },
   },
   interpolation: {

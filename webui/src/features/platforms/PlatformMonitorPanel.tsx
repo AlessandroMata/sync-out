@@ -7,7 +7,7 @@ import { Badge } from "../../components/ui/Badge";
 import { Card } from "../../components/ui/Card";
 import { Select } from "../../components/ui/Select";
 import { useI18n } from "../../i18n";
-import { getCurrentLocale, isEnglishLocale } from "../../i18n/locale";
+import { getCurrentLocale } from "../../i18n/locale";
 import { apiRequest } from "../../lib/api-client";
 import { formatApiErrorMessage } from "../../lib/error-message";
 import type {
@@ -101,7 +101,7 @@ function toString(raw: unknown): string {
 }
 
 function numberLocale(): string {
-  return isEnglishLocale(getCurrentLocale()) ? "en-US" : "zh-CN";
+  return getCurrentLocale();
 }
 
 function formatCount(value: number): string {
@@ -146,7 +146,7 @@ function formatLeaseDuration(value: number): string {
     return `${Math.round(value)}ms`;
   }
 
-  const english = isEnglishLocale(getCurrentLocale());
+  const english = getCurrentLocale() !== "zh-CN";
   const wholeSeconds = Math.floor(value / 1000);
   const days = Math.floor(wholeSeconds / 86_400);
   const hours = Math.floor((wholeSeconds % 86_400) / 3_600);

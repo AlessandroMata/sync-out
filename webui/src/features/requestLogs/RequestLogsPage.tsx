@@ -14,7 +14,7 @@ import { Select } from "../../components/ui/Select";
 import { ToastContainer } from "../../components/ui/Toast";
 import { useToast } from "../../hooks/useToast";
 import { useI18n } from "../../i18n";
-import { getCurrentLocale, isEnglishLocale } from "../../i18n/locale";
+import { getCurrentLocale } from "../../i18n/locale";
 import { formatBytes } from "../../lib/bytes";
 import { formatApiErrorMessage } from "../../lib/error-message";
 import { readPageSize, savePageSize } from "../../lib/page-size";
@@ -386,7 +386,7 @@ function proxyTypeBadgeClassName(proxyType: number): string | null {
 }
 
 function dateLocale(): string {
-  return isEnglishLocale(getCurrentLocale()) ? "en-US" : "zh-CN";
+  return getCurrentLocale();
 }
 
 

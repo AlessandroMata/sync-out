@@ -1,21 +1,25 @@
-export type AppLocale = "zh-CN" | "en-US";
+export type AppLocale = "zh-CN" | "en-US" | "pt-BR";
 
 export const STORAGE_KEY = "resin.webui.locale";
 export const DEFAULT_LOCALE: AppLocale = "zh-CN";
-export const SUPPORTED_LOCALES: readonly AppLocale[] = ["zh-CN", "en-US"];
+export const SUPPORTED_LOCALES: readonly AppLocale[] = ["zh-CN", "en-US", "pt-BR"];
 
 let currentLocale: AppLocale = DEFAULT_LOCALE;
 
-function isLocale(value: unknown): value is AppLocale {
-  return value === "zh-CN" || value === "en-US";
+export function isLocale(value: unknown): value is AppLocale {
+  return value === "zh-CN" || value === "en-US" || value === "pt-BR";
 }
 
 export function normalizeLocale(value: string | null | undefined): AppLocale {
   if (value && isLocale(value)) {
     return value;
   }
-  if (value?.toLowerCase().startsWith("zh")) {
+  const lower = value?.toLowerCase() ?? "";
+  if (lower.startsWith("zh")) {
     return "zh-CN";
+  }
+  if (lower.startsWith("pt")) {
+    return "pt-BR";
   }
   return "en-US";
 }
@@ -46,8 +50,4 @@ export function getCurrentLocale(): AppLocale {
 
 export function setCurrentLocale(locale: AppLocale) {
   currentLocale = locale;
-}
-
-export function isEnglishLocale(locale: AppLocale): boolean {
-  return locale === "en-US";
 }

@@ -1,9 +1,11 @@
 import * as countries from "i18n-iso-countries";
 import enLocale from "i18n-iso-countries/langs/en.json";
+import ptLocale from "i18n-iso-countries/langs/pt.json";
 import zhLocale from "i18n-iso-countries/langs/zh.json";
-import { getCurrentLocale, isEnglishLocale } from "../../i18n/locale";
+import { getCurrentLocale } from "../../i18n/locale";
 
 countries.registerLocale(enLocale);
+countries.registerLocale(ptLocale);
 countries.registerLocale(zhLocale);
 
 export interface RegionOption {
@@ -11,8 +13,10 @@ export interface RegionOption {
     name: string;
 }
 
-function getCountryLocale(): "zh" | "en" {
-    return isEnglishLocale(getCurrentLocale()) ? "en" : "zh";
+function getCountryLocale(): "zh" | "en" | "pt" {
+    const locale = getCurrentLocale();
+    if (locale === "pt-BR") return "pt";
+    return locale === "en-US" ? "en" : "zh";
 }
 
 export const getAllRegions = (): RegionOption[] => {

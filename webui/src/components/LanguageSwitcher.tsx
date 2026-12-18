@@ -1,17 +1,21 @@
 import { Languages } from "lucide-react";
 import { cn } from "../lib/cn";
 import { useI18n } from "../i18n";
+import { SUPPORTED_LOCALES } from "../i18n/locale";
 
 type LanguageSwitcherProps = {
   className?: string;
   compact?: boolean;
 };
 
+const LOCALE_SHORT_LABEL = { "zh-CN": "中", "en-US": "EN", "pt-BR": "PT" } as const;
+
 export function LanguageSwitcher({ className, compact = false }: LanguageSwitcherProps) {
   const { locale, setLocale, t } = useI18n();
 
   if (compact) {
-    const nextLocale = locale === "zh-CN" ? "en-US" : "zh-CN";
+    const index = SUPPORTED_LOCALES.indexOf(locale);
+    const nextLocale = SUPPORTED_LOCALES[(index + 1) % SUPPORTED_LOCALES.length];
     return (
       <button
         type="button"
@@ -21,7 +25,7 @@ export function LanguageSwitcher({ className, compact = false }: LanguageSwitche
         title={t("切换语言")}
       >
         <Languages size={14} />
-        <span>{locale === "zh-CN" ? "中" : "EN"}</span>
+        <span>{LOCALE_SHORT_LABEL[locale]}</span>
       </button>
     );
   }
@@ -43,6 +47,14 @@ export function LanguageSwitcher({ className, compact = false }: LanguageSwitche
         title="English"
       >
         EN
+      </button>
+      <button
+        type="button"
+        className={cn("locale-switch-btn", locale === "pt-BR" && "locale-switch-btn-active")}
+        onClick={() => setLocale("pt-BR")}
+        title="Português (Brasil)"
+      >
+        PT
       </button>
     </div>
   );

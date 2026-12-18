@@ -1,7 +1,8 @@
-import { getCurrentLocale, isEnglishLocale } from "../i18n/locale";
+import { getCurrentLocale } from "../i18n/locale";
 
-function isEnglish(): boolean {
-  return isEnglishLocale(getCurrentLocale());
+// en-US e pt-BR usam unidades latinas (d/h/m/s); só zh-CN usa texto chinês.
+function isLatinUnits(): boolean {
+  return getCurrentLocale() !== "zh-CN";
 }
 
 export function formatDateTime(input: string): string {
@@ -14,7 +15,7 @@ export function formatDateTime(input: string): string {
     return input;
   }
 
-  const locale = isEnglish() ? "en-US" : "zh-CN";
+  const locale = getCurrentLocale();
 
   return new Intl.DateTimeFormat(locale, {
     year: "numeric",
@@ -28,7 +29,7 @@ export function formatDateTime(input: string): string {
 }
 
 export function formatGoDuration(input: string, emptyLabel = "-"): string {
-  const english = isEnglish();
+  const english = isLatinUnits();
   const raw = input.trim();
   if (!raw) {
     return emptyLabel;
@@ -95,7 +96,7 @@ export function formatGoDuration(input: string, emptyLabel = "-"): string {
 }
 
 export function formatRelativeTime(input: string | null | undefined, emptyLabel = "-"): string {
-  const english = isEnglish();
+  const english = isLatinUnits();
   if (!input) {
     return emptyLabel;
   }
@@ -114,6 +115,15 @@ export function formatRelativeTime(input: string | null | undefined, emptyLabel 
   const days = Math.floor(hours / 24);
   const months = Math.floor(days / 30);
   const years = Math.floor(days / 365);
+
+  if (getCurrentLocale() === "pt-BR") {
+    if (years > 0) return `há ${years} ano${years === 1 ? "" : "s"}`;
+    if (months > 0) return `há ${months} ${months === 1 ? "mês" : "meses"}`;
+    if (days > 0) return `há ${days} dia${days === 1 ? "" : "s"}`;
+    if (hours > 0) return `há ${hours} hora${hours === 1 ? "" : "s"}`;
+    if (minutes > 0) return `há ${minutes} minuto${minutes === 1 ? "" : "s"}`;
+    return "agora mesmo";
+  }
 
   if (english) {
     if (years > 0) return `${years} year${years === 1 ? "" : "s"} ago`;

@@ -1,6 +1,6 @@
 import { useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import { isEnglishLocale, normalizeLocale, type AppLocale } from "./locale";
+import { normalizeLocale, type AppLocale } from "./locale";
 
 export type I18nContextValue = {
   locale: AppLocale;
@@ -23,7 +23,7 @@ export function useI18n(): I18nContextValue {
   return useMemo<I18nContextValue>(
     () => ({
       locale,
-      isEnglish: isEnglishLocale(locale),
+      isEnglish: locale === "en-US",
       setLocale,
       t: (text, options) => t(text, options),
     }),

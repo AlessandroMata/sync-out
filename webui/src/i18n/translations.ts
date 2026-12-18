@@ -1,4 +1,5 @@
 import type { AppLocale } from "./locale";
+import { APP_TITLE_PT, EXACT_ZH_TO_PT } from "./pt";
 
 export const APP_TITLE_ZH = "Resin · 高性能粘性代理池";
 const APP_TITLE_EN = "Resin · Sticky Proxy Pool";
@@ -773,10 +774,14 @@ Note: Once enabled, requests without authentication information are rejected ins
 };
 
 export function translateDocumentTitle(locale: AppLocale): string {
+  if (locale === "pt-BR") {
+    return APP_TITLE_PT;
+  }
   return locale === "en-US" ? APP_TITLE_EN : APP_TITLE_ZH;
 }
 
 export const EN_TRANSLATIONS: Readonly<Record<string, string>> = EXACT_ZH_TO_EN;
+export const PT_TRANSLATIONS: Readonly<Record<string, string>> = EXACT_ZH_TO_PT;
 
 export function buildZhTranslations(): Record<string, string> {
   const map: Record<string, string> = {};

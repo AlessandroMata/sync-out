@@ -6,7 +6,7 @@ import { Badge } from "../../components/ui/Badge";
 import { Card } from "../../components/ui/Card";
 import { Select } from "../../components/ui/Select";
 import { useI18n } from "../../i18n";
-import { getCurrentLocale, isEnglishLocale } from "../../i18n/locale";
+import { getCurrentLocale } from "../../i18n/locale";
 import { formatApiErrorMessage } from "../../lib/error-message";
 import {
   type DashboardGlobalHistoryData,
@@ -104,7 +104,7 @@ function latestValue(values: number[]): number {
 }
 
 function numberLocale(): string {
-  return isEnglishLocale(getCurrentLocale()) ? "en-US" : "zh-CN";
+  return getCurrentLocale();
 }
 
 function formatCount(value: number): string {
