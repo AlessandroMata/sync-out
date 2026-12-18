@@ -799,4 +799,13 @@ Observação: depois de ativada, requisições sem informações de autenticaç�
   "来源": "Origem",
   "端口": "Porta",
   "保存": "Salvar",
+  "Tailscale 机器": "Máquinas Tailscale",
+  "Headscale 中的机器；勾选后作为住宅出口使用。": "Máquinas do Headscale; marque para usar como saída residencial.",
+  "如何添加一户": "Como adicionar uma casa",
+  "在 Headscale 主机生成预授权密钥，然后在新机器上以 root 运行：": "Gere uma chave de pré-autenticação no host do Headscale e rode na máquina nova como root:",
+  "机器名": "Máquina",
+  "在线": "Online",
+  "最后在线": "Visto por último",
+  "出口公网 IP": "IP público da saída",
+  "用作住宅出口": "Usar como saída residencial",
 };

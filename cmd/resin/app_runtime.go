@@ -410,6 +410,8 @@ func (a *resinApp) buildNetworkServers(engine *state.StateEngine) error {
 		go rm.Run(context.Background())
 	}
 
+	go cpService.RunTailscaleSync(context.Background(), 30*time.Second)
+
 	apiSrv := api.NewServerWithAddress(
 		a.envCfg.ListenAddress,
 		a.envCfg.ResinPort,

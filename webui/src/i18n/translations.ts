@@ -817,6 +817,15 @@ Note: Once enabled, requests without authentication information are rejected ins
   "来源": "Source",
   "端口": "Port",
   "保存": "Save",
+  "Tailscale 机器": "Tailscale machines",
+  "Headscale 中的机器；勾选后作为住宅出口使用。": "Machines in Headscale; tick to use one as a residential egress.",
+  "如何添加一户": "How to add a home",
+  "在 Headscale 主机生成预授权密钥，然后在新机器上以 root 运行：": "Generate a pre-auth key on the Headscale host, then run on the new machine as root:",
+  "机器名": "Machine",
+  "在线": "Online",
+  "最后在线": "Last seen",
+  "出口公网 IP": "Egress public IP",
+  "用作住宅出口": "Use as residential egress",
 };
 
 export function translateDocumentTitle(locale: AppLocale): string {

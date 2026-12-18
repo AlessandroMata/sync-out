@@ -72,6 +72,7 @@ type ControlPlaneService struct {
 	configMu      sync.Mutex
 	configVersion int
 	endpointMu    sync.RWMutex
+	tailscaleMu   sync.Mutex
 	destMu        sync.Mutex
 }
 

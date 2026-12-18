@@ -129,6 +129,10 @@ func NewServerWithAddress(
 		authed.Handle("POST /api/v1/nodes/{hash}/actions/reconnect", HandleReconnectNode(cp))
 		authed.Handle("POST /api/v1/nodes/actions/reconnect-all", HandleReconnectAll(cp))
 
+		// Tailscale machines (residential egress).
+		authed.Handle("GET /api/v1/tailscale/maquinas", HandleListTailscaleMachines(cp))
+		authed.Handle("PUT /api/v1/tailscale/maquinas/{nome}", HandlePutTailscaleMachine(cp))
+
 		// GeoIP.
 		authed.Handle("GET /api/v1/geoip/status", HandleGeoIPStatus(cp))
 		authed.Handle("GET /api/v1/geoip/lookup", HandleGeoIPLookup(cp))
