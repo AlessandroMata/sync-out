@@ -35,6 +35,10 @@ type Backend interface {
 	// SetLease forces the sticky lease of the "publica" platform for conta.
 	SetLease(conta, nodeHash, ip string, expira time.Time) error
 	DelLease(conta string)
+	// TrocarIP swaps the server of a NordVPN node keeping its tag, brings the
+	// tunnel up, measures the new egress IP and moves leases and routing
+	// preferences to the new node hash. The old node stays up on error.
+	TrocarIP(nodeHash string) (Troca, error)
 }
 
 // Store is the persistence side (satisfied by *state.StateEngine).
@@ -46,17 +50,28 @@ type Store interface {
 	DeleteBloqueio(nodeHash, chave string) error
 	ListUsoDiario(dia string) ([]state.UsoDiario, error)
 	IncUsoDiario(dia, nodeHash, chave string) error
+	InsertEvento(state.Evento) (int64, error)
+	ListEventos(desde int64, limite int, tipo string, aposNs int64) ([]state.Evento, error)
+	MigrarNodeHash(old, novo string) error
 }
 
 // Options are the response-only settings.
 type Options struct {
 	ProxyURL string // SYNC_OUT_PROXY_URL_INTERNO
 	Maquina  string // SYNC_OUT_MAQUINA
+
+	// IP rotation (RESIN_ROTACAO_*, RESIN_EVENTOS_WEBHOOK_URL).
+	RotacaoAuto       bool   // trocar IP automaticamente quando o tribunal fica sem saída vpn
+	RotacaoPorNodeMin int    // no máx. 1 troca por node a cada N min (default 30)
+	RotacaoPorHora    int    // no máx. N trocas por hora no total (default 3)
+	WebhookURL        string // recebe POST JSON de cada evento
+	Sincrono          bool   // verifica parada no mesmo goroutine do POST /bloqueios (testes)
 }
 
 // OptionsFromEnv reads SYNC_OUT_PROXY_URL_INTERNO / SYNC_OUT_MAQUINA.
 func OptionsFromEnv() Options {
 	o := Options{ProxyURL: os.Getenv("SYNC_OUT_PROXY_URL_INTERNO"), Maquina: os.Getenv("SYNC_OUT_MAQUINA")}
+	rotacaoOptionsFromEnv(&o)
 	if o.ProxyURL == "" {
 		o.ProxyURL = "http://sync-out:2260"
 	}
@@ -138,6 +153,13 @@ type Manager struct {
 	bloq map[bkey]state.Bloqueio
 	uso  map[bkey]int
 	dia  string
+
+	// Rotation state: trocaMu serializes swaps (one at a time) and guards
+	// rotPorNode/rotHora. Never taken while holding mu... except mu is taken
+	// inside trocaMu, never the reverse.
+	trocaMu    sync.Mutex
+	rotPorNode map[string]time.Time
+	rotHora    []time.Time
 }
 
 // New loads config, blocks and today's usage from the store.
@@ -170,6 +192,13 @@ func New(be Backend, st Store, opt Options) (*Manager, error) {
 	for _, u := range us {
 		m.uso[bkey{u.NodeHash, u.Chave}] = u.N
 	}
+	if m.opt.RotacaoPorNodeMin <= 0 {
+		m.opt.RotacaoPorNodeMin = defaultRotacaoPorNodeMin
+	}
+	if m.opt.RotacaoPorHora <= 0 {
+		m.opt.RotacaoPorHora = defaultRotacaoPorHora
+	}
+	m.carregarRotacoes()
 	return m, nil
 }
 
@@ -490,7 +519,7 @@ func achar(nodes []NodeInfo, saida string) (NodeInfo, bool) {
 }
 
 // Bloquear blocks (node, chave) for minutos (default: descanso_minutos of the chave).
-func (m *Manager) Bloquear(p BloqueioPedido) (*BloqueioResp, error) {
+func (m *Manager) bloquear(p BloqueioPedido) (*BloqueioResp, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	ef, ok := m.efetivo(p.Chave)

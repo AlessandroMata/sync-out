@@ -23,6 +23,7 @@ type fakeBackend struct {
 	mu     sync.Mutex
 	nodes  []reservas.NodeInfo
 	leases map[string]string // conta -> node hash
+	trocar func(b *fakeBackend, hash string) (reservas.Troca, error)
 }
 
 func (b *fakeBackend) Nodes() []reservas.NodeInfo {
@@ -58,6 +59,7 @@ type fakeStore struct {
 	yml  string
 	bloq map[string]state.Bloqueio
 	uso  map[string]int
+	evs  []state.Evento
 }
 
 func newStore() *fakeStore {
@@ -120,9 +122,14 @@ type env struct {
 
 func setup(t *testing.T, yml string, nodes ...reservas.NodeInfo) env {
 	t.Helper()
+	return setupOpt(t, reservas.Options{ProxyURL: "http://sync-out:2260", Maquina: "m1"}, yml, nodes...)
+}
+
+func setupOpt(t *testing.T, opt reservas.Options, yml string, nodes ...reservas.NodeInfo) env {
+	t.Helper()
 	be := &fakeBackend{nodes: nodes, leases: map[string]string{}}
 	st := newStore()
-	m, err := reservas.New(be, st, reservas.Options{ProxyURL: "http://sync-out:2260", Maquina: "m1"})
+	m, err := reservas.New(be, st, opt)
 	if err != nil {
 		t.Fatal(err)
 	}

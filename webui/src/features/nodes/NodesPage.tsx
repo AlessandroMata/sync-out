@@ -19,7 +19,7 @@ import { formatDateTime, formatRelativeTime } from "../../lib/time";
 import { listPlatforms } from "../platforms/api";
 import type { Platform } from "../platforms/types";
 import { listSubscriptions } from "../subscriptions/api";
-import { getNode, listNodes, probeEgress, probeLatency, reconnectAllNodes, reconnectNode, updateNodeRouting } from "./api";
+import { getNode, listNodes, probeEgress, probeLatency, reconnectAllNodes, reconnectNode, trocarIP, updateNodeRouting } from "./api";
 import type { NodeSummary } from "./types";
 import { getAllRegions, getRegionName } from "./regions";
 import type { NodeListFilters, NodeSortBy, SortOrder } from "./types";
@@ -446,6 +446,24 @@ export function NodesPage() {
     },
   });
 
+  const nordSubIds = useMemo(
+    () => new Set((subscriptionsQuery.data ?? []).filter((s) => s.source_type === "nordvpn").map((s) => s.id)),
+    [subscriptionsQuery.data],
+  );
+  const isNordNode = (n: NodeSummary) => n.tags.some((tag) => nordSubIds.has(tag.subscription_id));
+
+  const trocarIPMutation = useMutation({
+    mutationFn: async (hash: string) => trocarIP(hash),
+    onSuccess: async (result) => {
+      await refreshNodes();
+      showToast("success", t("IP 已更换：{{old}} → {{new}}", { old: result.ip_antigo || "-", new: result.ip_novo || "-" }));
+    },
+    onError: async (error) => {
+      await refreshNodes();
+      showToast("error", formatApiErrorMessage(error, t));
+    },
+  });
+
   const routingMutation = useMutation({
     mutationFn: async (v: { hash: string; patch: { priority?: number; weight?: number; tipo?: string } }) =>
       updateNodeRouting(v.hash, v.patch),
@@ -817,6 +835,22 @@ export function NodesPage() {
             >
               <Plug size={14} />
             </Button>
+            {isNordNode(node) ? (
+              <Button
+                size="sm"
+                variant="ghost"
+                title={t("换 IP")}
+                onClick={() => {
+                  const name = node.display_tag || node.node_hash;
+                  if (window.confirm(t("确认更换节点 {{name}} 的 NordVPN 服务器？出口 IP 会变化，租约会迁移到新服务器。", { name }))) {
+                    trocarIPMutation.mutate(node.node_hash);
+                  }
+                }}
+                disabled={trocarIPMutation.isPending}
+              >
+                <RefreshCw size={14} />
+              </Button>
+            ) : null}
             <Button
               size="sm"
               variant="ghost"

@@ -283,3 +283,55 @@ curl -s -X PUT "http://sync-out:2260/api/v1/tribunais/config?dry_run=1" -H "Auth
   -H "Content-Type: application/yaml" --data-binary @tribunais.yaml
 # {"adicionados":["8.19:PROJUDI"],"removidos":[],"alterados":["8.05:PJE"],"padrao_alterado":false,"aplicado":false}
 ```
+
+## Rotação de IP (NordVPN) e eventos
+
+### `POST /api/v1/saidas/{saida}/actions/trocar-ip` (token admin)
+
+`{saida}` é `<lista>/<tag>` (barra codificada como `%2F`) ou o hash do node. Só vale para nodes de fonte `nordvpn`
+(`400 saida_nao_nordvpn` caso contrário; `404 saida_desconhecida`). Busca na API de recomendações da NordVPN um
+servidor que nenhum node usa, troca servidor/endpoint/`public_key` mantendo a **mesma tag** (o id `<lista>/<tag>` não
+muda), sobe o túnel e mede o egress novo. O túnel antigo cai antes de o novo subir (nunca passa de `max_connections`).
+Se o túnel novo não sobe, volta ao servidor antigo. Se a API da NordVPN falha, nada é alterado.
+
+```json
+200 {"saida":"lista/br12","ip_antigo":"1.2.3.4","ip_novo":"5.6.7.8","servidor_antigo":"1.1.1.1","servidor_novo":"2.2.2.2"}
+502 {"codigo":"troca_falhou","mensagem":"..."}
+```
+
+O hash interno do node muda. Migram para o hash novo: leases de todas as plataformas (inclusive as da conta
+`publica.<conta>`), reservas ativas, bloqueios, uso diário e prioridade/peso/tipo do node (bloqueios, uso e node_routing
+numa transação SQLite). `GET /saidas` devolve o hash novo no campo `hash`; o campo `saida` não muda.
+
+### Troca automática
+
+Ao registrar `POST /bloqueios`: se **todas** as saídas `tipo=vpn` elegíveis para a chave (saudáveis, tipo aceito,
+`prioridade_max`) estão bloqueadas nela, troca o IP de **uma** saída `nordvpn` (a de bloqueio mais antigo, aproximado
+pelo menor `ate`). Nunca troca saída que não seja `nordvpn`. Uma troca por vez (mutex; se há troca em curso a
+verificação é ignorada). Depois de medir o IP novo e ele ser diferente do antigo, o bloqueio da saída trocada
+**naquela chave** é removido (os de outras chaves migram para o hash novo).
+
+Tetos: no máx. 1 troca por node a cada `RESIN_ROTACAO_POR_NODE_MIN` min (30) e `RESIN_ROTACAO_POR_HORA` (3) por hora no
+total. Os tetos contam toda `rotacao_iniciada` (manual ou automática) e sobrevivem a restart (lidos da tabela
+`eventos`). Acima do teto, ou sem saída nordvpn para trocar, não troca e grava `tribunal_parado`
+(motivo `teto_por_hora`, `teto_por_node` ou `sem_saida_nordvpn`). A troca manual não é limitada pelos tetos.
+
+| Variável | Padrão | Efeito |
+|---|---|---|
+| `RESIN_ROTACAO_AUTO` | `true` | liga a troca automática |
+| `RESIN_ROTACAO_POR_NODE_MIN` | `30` | intervalo mínimo entre trocas do mesmo node |
+| `RESIN_ROTACAO_POR_HORA` | `3` | máximo de trocas por hora |
+| `RESIN_EVENTOS_WEBHOOK_URL` | vazio | recebe `POST` JSON de cada evento (timeout 5 s, sem retry) |
+
+### `GET /api/v1/eventos?desde=<id>&limite=<n>[&tipo=<tipo>]` (token central ou admin)
+
+Eventos com `id > desde`, em ordem crescente (`limite` padrão 100, máx. 1000).
+
+```json
+{"items":[{"id":7,"tipo":"rotacao_concluida","saida":"lista/br12","chave":"8.26:ESAJ","motivo":"tribunal_sem_saida_vpn",
+           "ip_antigo":"1.2.3.4","ip_novo":"5.6.7.8","quando":"2026-12-18T15:00:00Z"}]}
+```
+
+Tipos: `rotacao_iniciada` (gravado **antes** de trocar), `rotacao_concluida`, `rotacao_falhou` (`motivo` = erro; o node
+antigo segue no ar), `tribunal_parado` (`saida` vazia). `motivo` da troca: `manual` ou `tribunal_sem_saida_vpn`.
+O webhook recebe o mesmo objeto de cada item. Tabela `eventos` (migração 000020).

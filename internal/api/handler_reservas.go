@@ -6,7 +6,10 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
+
+	"github.com/Resinat/Resin/internal/service"
 
 	"github.com/Resinat/Resin/internal/reservas"
 )
@@ -71,6 +74,23 @@ type itemLote struct {
 	OK bool `json:"ok"`
 	*reservas.Reserva
 	*reservas.Erro
+}
+
+// HandleTrocarIP serves POST /api/v1/saidas/{saida}/actions/trocar-ip (admin).
+// {saida} is "<lista>/<tag>" (url-encoded slash) or the node hash.
+func HandleTrocarIP(cp *service.ControlPlaneService) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if cp.Reservas == nil {
+			WriteError(w, http.StatusServiceUnavailable, "UNAVAILABLE", "reservas desabilitado")
+			return
+		}
+		res, err := cp.Reservas.TrocarIP(PathParam(r, "saida"))
+		if err != nil {
+			writeReservasErr(w, err)
+			return
+		}
+		WriteJSON(w, http.StatusOK, res)
+	}
 }
 
 // RegisterReservasRoutes mounts the sync-contract routes (own token scopes)
@@ -156,6 +176,18 @@ func RegisterReservasRoutes(mux *http.ServeMux, m *reservas.Manager, tok ScopedT
 		WriteJSON(w, http.StatusOK, map[string]any{"items": m.Saidas()})
 	})
 
+	central("GET /api/v1/eventos", func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		desde, _ := strconv.ParseInt(q.Get("desde"), 10, 64)
+		limite, _ := strconv.Atoi(q.Get("limite"))
+		items, err := m.Eventos(desde, limite, q.Get("tipo"))
+		if err != nil {
+			writeReservasErr(w, err)
+			return
+		}
+		WriteJSON(w, http.StatusOK, map[string]any{"items": items})
+	})
+
 	deploy := func(pattern string, h http.HandlerFunc) { sub.Handle(pattern, tok.scoped(scopeDeploy, h)) }
 
 	deploy("GET /api/v1/tribunais/config", func(w http.ResponseWriter, _ *http.Request) {
@@ -182,7 +214,7 @@ func RegisterReservasRoutes(mux *http.ServeMux, m *reservas.Manager, tok ScopedT
 	for _, p := range []string{
 		"POST /api/v1/reservas", "POST /api/v1/reservas/lote", "DELETE /api/v1/reservas/{chave}/{conta}",
 		"POST /api/v1/bloqueios", "DELETE /api/v1/bloqueios/{saida}/{chave}",
-		"GET /api/v1/tribunais", "GET /api/v1/saidas", "GET /api/v1/tribunais/config", "PUT /api/v1/tribunais/config",
+		"GET /api/v1/tribunais", "GET /api/v1/saidas", "GET /api/v1/eventos", "GET /api/v1/tribunais/config", "PUT /api/v1/tribunais/config",
 	} {
 		mux.Handle(p, h)
 	}

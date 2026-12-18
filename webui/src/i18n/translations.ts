@@ -817,6 +817,20 @@ Note: Once enabled, requests without authentication information are rejected ins
   "来源": "Source",
   "端口": "Port",
   "保存": "Save",
+  "换 IP": "Change IP",
+  "确认更换节点 {{name}} 的 NordVPN 服务器？出口 IP 会变化，租约会迁移到新服务器。": "Change the NordVPN server of node {{name}}? The egress IP will change and leases move to the new server.",
+  "IP 已更换：{{old}} → {{new}}": "IP changed: {{old}} → {{new}}",
+  "事件": "Events",
+  "IP 轮换与法院停摆事件日志。": "Log of IP rotations and stalled courts.",
+  "事件类型": "Event type",
+  "全部类型": "All types",
+  "暂无事件": "No events",
+  "事件时间": "When",
+  "事件出口": "Output",
+  "事件键": "Key",
+  "事件原因": "Reason",
+  "旧 IP": "Old IP",
+  "新 IP": "New IP",
 };
 
 export function translateDocumentTitle(locale: AppLocale): string {
