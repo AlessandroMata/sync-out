@@ -431,14 +431,8 @@ func (s *ControlPlaneService) UpdatePlatform(id string, patchJSON json.RawMessag
 	if err != nil {
 		return nil, err
 	}
-	if current.ID == platform.DefaultPlatformID {
-		if nameVal, ok := patch["name"]; ok {
-			nameStr, _ := nameVal.(string)
-			if nameStr != platform.DefaultPlatformName {
-				return nil, conflict("cannot rename Default platform")
-			}
-		}
-	}
+	// sync-out: the built-in platform may be renamed; it is always resolved by
+	// DefaultPlatformID (router, reverse proxy, bootstrap), never by name.
 
 	cfg := platformConfigFromModel(*current)
 

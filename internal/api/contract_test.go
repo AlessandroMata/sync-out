@@ -1955,3 +1955,28 @@ func TestAPIContract_MetricsEndpoints(t *testing.T) {
 	}
 	assertErrorCode(t, rec, "INVALID_ARGUMENT")
 }
+
+func TestAPIContract_PlatformPatch_DefaultCanBeRenamed(t *testing.T) {
+	srv, cp, _ := newControlPlaneTestServer(t)
+	if err := cp.Engine.UpsertPlatform(model.Platform{
+		ID:                     platform.DefaultPlatformID,
+		Name:                   platform.DefaultPlatformName,
+		StickyTTLNs:            int64(30 * time.Minute),
+		RegexFilters:           []string{},
+		RegionFilters:          []string{},
+		ReverseProxyMissAction: string(platform.ReverseProxyMissActionTreatAsEmpty),
+		AllocationPolicy:       string(platform.AllocationPolicyBalanced),
+		UpdatedAtNs:            time.Now().UnixNano(),
+	}); err != nil {
+		t.Fatalf("upsert default platform: %v", err)
+	}
+	cp.Pool.RegisterPlatform(platform.NewPlatform(platform.DefaultPlatformID, platform.DefaultPlatformName, nil, nil))
+	rec := doJSONRequest(t, srv, http.MethodPatch, "/api/v1/platforms/"+platform.DefaultPlatformID,
+		map[string]any{"name": "publica"}, true)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("rename default: status %d body %s", rec.Code, rec.Body.String())
+	}
+	if got := decodeJSONMap(t, rec)["name"]; got != "publica" {
+		t.Fatalf("name after rename: got %v", got)
+	}
+}
