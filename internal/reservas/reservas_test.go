@@ -57,31 +57,91 @@ func (b *fakeBackend) lease(conta string) (string, bool) {
 type fakeStore struct {
 	mu   sync.Mutex
 	yml  string
-	bloq map[string]state.Bloqueio
+	rows []state.Bloqueio // histórico completo (ativos e liberados)
+	seq  int64
 	uso  map[string]int
 	hist []state.Historico
 	est  map[string]state.EstatHora
 	evs  []state.Evento
 }
 
-func newStore() *fakeStore {
-	return &fakeStore{bloq: map[string]state.Bloqueio{}, uso: map[string]int{}}
-}
+func newStore() *fakeStore { return &fakeStore{uso: map[string]int{}} }
 
 func (s *fakeStore) GetTribunaisConfig() (string, error) { return s.yml, nil }
 func (s *fakeStore) SetTribunaisConfig(y string) error   { s.yml = y; return nil }
 func (s *fakeStore) ListBloqueios() ([]state.Bloqueio, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	var out []state.Bloqueio
-	for _, b := range s.bloq {
-		out = append(out, b)
+	for _, b := range s.rows {
+		if b.LiberadoEmNs == 0 {
+			out = append(out, b)
+		}
 	}
 	return out, nil
 }
-func (s *fakeStore) UpsertBloqueio(b state.Bloqueio) error {
-	s.bloq[b.NodeHash+"|"+b.Chave] = b
+func (s *fakeStore) InsertBloqueio(b state.Bloqueio) (int64, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.seq++
+	b.ID = s.seq
+	s.rows = append(s.rows, b)
+	return b.ID, nil
+}
+func (s *fakeStore) UpdateBloqueioAte(id, ateNs int64, motivo, evidencia string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range s.rows {
+		if s.rows[i].ID == id {
+			s.rows[i].AteNs = ateNs
+			if motivo != "" {
+				s.rows[i].Motivo = motivo
+			}
+			if evidencia != "" {
+				s.rows[i].Evidencia = evidencia
+			}
+		}
+	}
 	return nil
 }
-func (s *fakeStore) DeleteBloqueio(h, c string) error { delete(s.bloq, h+"|"+c); return nil }
+func (s *fakeStore) LiberarBloqueio(id, emNs int64, por, motivo string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range s.rows {
+		if s.rows[i].ID == id && s.rows[i].LiberadoEmNs == 0 {
+			s.rows[i].LiberadoEmNs, s.rows[i].LiberadoPor, s.rows[i].MotivoLiberacao = emNs, por, motivo
+		}
+	}
+	return nil
+}
+func (s *fakeStore) CountBloqueiosDesde(ip, chave string, since int64) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	n := 0
+	for _, b := range s.rows {
+		if b.IP == ip && b.Chave == chave && b.InicioNs >= since {
+			n++
+		}
+	}
+	return n, nil
+}
+func (s *fakeStore) PurgeBloqueios(before int64) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var keep []state.Bloqueio
+	for _, b := range s.rows {
+		if b.LiberadoEmNs == 0 || b.LiberadoEmNs >= before {
+			keep = append(keep, b)
+		}
+	}
+	s.rows = keep
+	return nil
+}
+func (s *fakeStore) historico() []state.Bloqueio {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]state.Bloqueio(nil), s.rows...)
+}
 func (s *fakeStore) ListUsoDiario(dia string) ([]state.UsoDiario, error) {
 	var out []state.UsoDiario
 	for k, n := range s.uso {

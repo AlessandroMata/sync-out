@@ -5,14 +5,21 @@ import (
 	"errors"
 )
 
-// Bloqueio blocks one (node, chave) pair until AteNs.
+// Bloqueio blocks one (node, chave) pair until AteNs. Rows are kept as history
+// once released (LiberadoEmNs > 0); active rows have LiberadoEmNs == 0.
 type Bloqueio struct {
-	NodeHash  string
-	Chave     string
-	IP        string
-	AteNs     int64
-	Motivo    string
-	Evidencia string
+	ID              int64
+	NodeHash        string
+	Chave           string
+	IP              string // egress medido no momento do bloqueio
+	InicioNs        int64
+	AteNs           int64
+	Motivo          string
+	Evidencia       string
+	Origem          string // sync-out | central | manual
+	LiberadoEmNs    int64
+	LiberadoPor     string
+	MotivoLiberacao string
 }
 
 // UsoDiario is the number of reservations granted for (node, chave) in a day.
@@ -39,9 +46,11 @@ func (r *StateRepo) SetTribunaisConfig(y string) error {
 	return err
 }
 
-// ListBloqueios returns all persisted blocks.
+const bloqueioCols = `id, node_hash, chave, ip, inicio_ns, ate_ns, motivo, evidencia, origem, liberado_em_ns, liberado_por, motivo_liberacao`
+
+// ListBloqueios returns the active (not released) blocks.
 func (r *StateRepo) ListBloqueios() ([]Bloqueio, error) {
-	rows, err := r.db.Query("SELECT node_hash, chave, ip, ate_ns, motivo, evidencia FROM bloqueios")
+	rows, err := r.db.Query("SELECT " + bloqueioCols + " FROM bloqueios WHERE liberado_em_ns = 0")
 	if err != nil {
 		return nil, err
 	}
@@ -49,7 +58,8 @@ func (r *StateRepo) ListBloqueios() ([]Bloqueio, error) {
 	var out []Bloqueio
 	for rows.Next() {
 		var b Bloqueio
-		if err := rows.Scan(&b.NodeHash, &b.Chave, &b.IP, &b.AteNs, &b.Motivo, &b.Evidencia); err != nil {
+		if err := rows.Scan(&b.ID, &b.NodeHash, &b.Chave, &b.IP, &b.InicioNs, &b.AteNs, &b.Motivo, &b.Evidencia,
+			&b.Origem, &b.LiberadoEmNs, &b.LiberadoPor, &b.MotivoLiberacao); err != nil {
 			return nil, err
 		}
 		out = append(out, b)
@@ -57,19 +67,42 @@ func (r *StateRepo) ListBloqueios() ([]Bloqueio, error) {
 	return out, rows.Err()
 }
 
-// UpsertBloqueio stores (or replaces) a block.
-func (r *StateRepo) UpsertBloqueio(b Bloqueio) error {
-	_, err := r.db.Exec(`INSERT INTO bloqueios (node_hash, chave, ip, ate_ns, motivo, evidencia)
-		VALUES (?, ?, ?, ?, ?, ?)
-		ON CONFLICT(node_hash, chave) DO UPDATE SET ip = excluded.ip, ate_ns = excluded.ate_ns,
-		motivo = excluded.motivo, evidencia = excluded.evidencia`,
-		b.NodeHash, b.Chave, b.IP, b.AteNs, b.Motivo, b.Evidencia)
+// InsertBloqueio stores a new active block and returns its id.
+func (r *StateRepo) InsertBloqueio(b Bloqueio) (int64, error) {
+	res, err := r.db.Exec(`INSERT INTO bloqueios (node_hash, chave, ip, inicio_ns, ate_ns, motivo, evidencia, origem)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		b.NodeHash, b.Chave, b.IP, b.InicioNs, b.AteNs, b.Motivo, b.Evidencia, b.Origem)
+	if err != nil {
+		return 0, err
+	}
+	return res.LastInsertId()
+}
+
+// UpdateBloqueioAte extends/changes the end of an active block (and its text, when given).
+func (r *StateRepo) UpdateBloqueioAte(id, ateNs int64, motivo, evidencia string) error {
+	_, err := r.db.Exec(`UPDATE bloqueios SET ate_ns = ?, motivo = CASE WHEN ? <> '' THEN ? ELSE motivo END,
+		evidencia = CASE WHEN ? <> '' THEN ? ELSE evidencia END WHERE id = ? AND liberado_em_ns = 0`,
+		ateNs, motivo, motivo, evidencia, evidencia, id)
 	return err
 }
 
-// DeleteBloqueio removes a block.
-func (r *StateRepo) DeleteBloqueio(nodeHash, chave string) error {
-	_, err := r.db.Exec("DELETE FROM bloqueios WHERE node_hash = ? AND chave = ?", nodeHash, chave)
+// LiberarBloqueio marks an active block as released (history is kept).
+func (r *StateRepo) LiberarBloqueio(id, emNs int64, por, motivo string) error {
+	_, err := r.db.Exec(`UPDATE bloqueios SET liberado_em_ns = ?, liberado_por = ?, motivo_liberacao = ?
+		WHERE id = ? AND liberado_em_ns = 0`, emNs, por, motivo, id)
+	return err
+}
+
+// CountBloqueiosDesde counts blocks (active or released) of ip on chave started at or after sinceNs.
+func (r *StateRepo) CountBloqueiosDesde(ip, chave string, sinceNs int64) (int, error) {
+	var n int
+	err := r.db.QueryRow("SELECT COUNT(*) FROM bloqueios WHERE ip = ? AND chave = ? AND inicio_ns >= ?", ip, chave, sinceNs).Scan(&n)
+	return n, err
+}
+
+// PurgeBloqueios removes history released before beforeNs.
+func (r *StateRepo) PurgeBloqueios(beforeNs int64) error {
+	_, err := r.db.Exec("DELETE FROM bloqueios WHERE liberado_em_ns > 0 AND liberado_em_ns < ?", beforeNs)
 	return err
 }
 

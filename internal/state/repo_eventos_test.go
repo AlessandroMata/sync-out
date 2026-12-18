@@ -4,10 +4,10 @@ import "testing"
 
 func TestMigrarNodeHashMoveBloqueioUsoERoteamento(t *testing.T) {
 	repo := newTestStateRepo(t)
-	if err := repo.UpsertBloqueio(Bloqueio{NodeHash: "a", Chave: "c1", IP: "1.1.1.1", AteNs: 5, Motivo: "m"}); err != nil {
+	if _, err := repo.InsertBloqueio(Bloqueio{NodeHash: "a", Chave: "c1", IP: "1.1.1.1", AteNs: 5, Motivo: "m"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := repo.UpsertBloqueio(Bloqueio{NodeHash: "z", Chave: "c1", AteNs: 5}); err != nil {
+	if _, err := repo.InsertBloqueio(Bloqueio{NodeHash: "z", Chave: "c1", AteNs: 5}); err != nil {
 		t.Fatal(err)
 	}
 	if err := repo.IncUsoDiario("2026-12-18", "a", "c1"); err != nil {

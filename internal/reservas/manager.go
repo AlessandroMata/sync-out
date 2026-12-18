@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log"
 	"math/rand/v2"
+	"net"
 	"net/url"
 	"os"
 	"sort"
@@ -51,8 +52,11 @@ type Store interface {
 	AddEstatisticas(deltas []state.EstatHora, retencaoAntes int64) error
 	ListEstatisticas(chave string, desde int64) ([]state.EstatHora, error)
 	ListBloqueios() ([]state.Bloqueio, error)
-	UpsertBloqueio(state.Bloqueio) error
-	DeleteBloqueio(nodeHash, chave string) error
+	InsertBloqueio(state.Bloqueio) (int64, error)
+	UpdateBloqueioAte(id, ateNs int64, motivo, evidencia string) error
+	LiberarBloqueio(id, emNs int64, por, motivo string) error
+	CountBloqueiosDesde(ip, chave string, sinceNs int64) (int, error)
+	PurgeBloqueios(beforeNs int64) error
 	ListUsoDiario(dia string) ([]state.UsoDiario, error)
 	IncUsoDiario(dia, nodeHash, chave string) error
 	InsertEvento(state.Evento) (int64, error)
@@ -167,7 +171,12 @@ type Manager struct {
 	trocaMu    sync.Mutex
 	rotPorNode map[string]time.Time
 	rotHora    []time.Time
+
+	purgeAt time.Time // última poda do histórico de bloqueios
 }
+
+// RetencaoHistorico é por quanto tempo os bloqueios liberados ficam no histórico.
+const RetencaoHistorico = 30 * 24 * time.Hour
 
 // New loads config, blocks and today's usage from the store.
 func New(be Backend, st Store, opt Options) (*Manager, error) {
@@ -258,13 +267,24 @@ func (m *Manager) limpar(now time.Time) {
 	for c := range contas {
 		m.religar(c)
 	}
-	for k, b := range m.bloq {
+	for _, b := range m.bloq {
 		if b.AteNs <= now.UnixNano() {
-			delete(m.bloq, k)
-			if err := m.st.DeleteBloqueio(b.NodeHash, b.Chave); err != nil {
-				log.Printf("reservas: prune bloqueio: %v", err)
-			}
+			m.liberarBloqueio(b, time.Unix(0, b.AteNs), "sistema", "vencido")
 		}
+	}
+	if now.Sub(m.purgeAt) >= time.Hour {
+		m.purgeAt = now
+		if err := m.st.PurgeBloqueios(now.Add(-RetencaoHistorico).UnixNano()); err != nil {
+			log.Printf("reservas: poda histórico de bloqueios: %v", err)
+		}
+	}
+}
+
+// liberarBloqueio tira b do ar e marca a linha como liberada (histórico). Caller holds mu.
+func (m *Manager) liberarBloqueio(b state.Bloqueio, em time.Time, por, motivo string) {
+	delete(m.bloq, bkey{b.NodeHash, b.Chave})
+	if err := m.st.LiberarBloqueio(b.ID, em.UnixNano(), por, motivo); err != nil {
+		log.Printf("reservas: liberar bloqueio %d: %v", b.ID, err)
 	}
 }
 
@@ -521,13 +541,16 @@ func (m *Manager) Liberar(chave, conta string) {
 	m.religar(conta)
 }
 
-// BloqueioPedido is the POST /bloqueios body.
+// BloqueioPedido is the POST /bloqueios body. Saida é "<lista>/<tag>", hash ou
+// o IP de egress atual; o fim vem de Minutos ou de Ate (RFC3339), não de ambos.
 type BloqueioPedido struct {
 	Saida     string `json:"saida"`
 	Chave     string `json:"chave"`
 	Minutos   int    `json:"minutos"`
+	Ate       string `json:"ate"`
 	Motivo    string `json:"motivo"`
 	Evidencia string `json:"evidencia"`
+	Origem    string `json:"origem"` // sync-out | central | manual (default central)
 }
 
 // BloqueioResp is the 201 body.
@@ -549,39 +572,91 @@ func achar(nodes []NodeInfo, saida string) (NodeInfo, bool) {
 			return n, true
 		}
 	}
+	if net.ParseIP(saida) != nil { // IP de egress atual
+		var found NodeInfo
+		ok := false
+		for _, n := range nodes {
+			if n.IP == saida && (!ok || (n.Healthy && !found.Healthy)) {
+				found, ok = n, true
+			}
+		}
+		return found, ok
+	}
 	return NodeInfo{}, false
 }
 
-// Bloquear blocks (node, chave) for minutos (default: descanso_minutos of the chave).
+func origemValida(o string) bool { return o == "sync-out" || o == "central" || o == "manual" }
+
+// bloquear blocks (node, chave) until p.Ate or for minutos (default: descanso_minutos
+// of the chave). Idempotent: an active block is only extended, never duplicated.
+// Bloquear (rotacao.go) wraps it with the auto-rotation check.
 func (m *Manager) bloquear(p BloqueioPedido) (*BloqueioResp, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	now := m.now()
+	m.limpar(now)
 	ef, ok := m.efetivo(p.Chave)
 	if !ok {
 		return nil, erro(404, "chave_desconhecida", "chave não configurada: "+p.Chave)
 	}
-	if p.Minutos < 0 {
-		return nil, erro(400, "invalido", "minutos deve ser >= 0")
+	if p.Origem == "" {
+		p.Origem = "central"
+	}
+	if !origemValida(p.Origem) {
+		return nil, erro(400, "invalido", "origem deve ser sync-out, central ou manual")
+	}
+	if p.Minutos < 0 || (p.Ate != "" && p.Minutos != 0) {
+		return nil, erro(400, "invalido", "minutos deve ser >= 0 e não vem junto de ate")
+	}
+	var ate time.Time
+	if p.Ate != "" {
+		t, err := time.Parse(time.RFC3339, p.Ate)
+		if err != nil || !t.After(now) {
+			return nil, erro(400, "invalido", "ate deve ser RFC3339 no futuro")
+		}
+		ate = t
 	}
 	n, ok := achar(m.be.Nodes(), p.Saida)
 	if !ok {
 		return nil, erro(404, "saida_desconhecida", "saída não encontrada: "+p.Saida)
 	}
-	min := p.Minutos
-	if min == 0 {
-		min = ef.Limites.DescansoMinutos
+	if ate.IsZero() {
+		mins := p.Minutos
+		if mins == 0 {
+			mins = ef.Limites.DescansoMinutos
+		}
+		ate = now.Add(time.Duration(mins) * time.Minute)
 	}
-	ate := m.now().Add(time.Duration(min) * time.Minute)
-	b := state.Bloqueio{NodeHash: n.Hash, Chave: p.Chave, IP: n.IP, AteNs: ate.UnixNano(), Motivo: p.Motivo, Evidencia: p.Evidencia}
-	if err := m.st.UpsertBloqueio(b); err != nil {
-		return nil, erro(500, "interno", err.Error())
+	k := bkey{n.Hash, p.Chave}
+	b, existe := m.bloq[k]
+	if existe {
+		if ate.UnixNano() > b.AteNs {
+			if err := m.st.UpdateBloqueioAte(b.ID, ate.UnixNano(), p.Motivo, p.Evidencia); err != nil {
+				return nil, erro(500, "interno", err.Error())
+			}
+			b.AteNs = ate.UnixNano()
+			if p.Motivo != "" {
+				b.Motivo = p.Motivo
+			}
+			if p.Evidencia != "" {
+				b.Evidencia = p.Evidencia
+			}
+		}
+	} else {
+		b = state.Bloqueio{NodeHash: n.Hash, Chave: p.Chave, IP: n.IP, InicioNs: now.UnixNano(), AteNs: ate.UnixNano(),
+			Motivo: p.Motivo, Evidencia: p.Evidencia, Origem: p.Origem}
+		id, err := m.st.InsertBloqueio(b)
+		if err != nil {
+			return nil, erro(500, "interno", err.Error())
+		}
+		b.ID = id
 	}
 	m.bloq[bkey{n.Hash, p.Chave}] = b
 	m.contar(p.Chave, func(a *estAcc) { a.bloqueios++ })
-	return &BloqueioResp{Saida: n.Hash, Chave: p.Chave, IP: n.IP, Ate: ate.UTC().Format(time.RFC3339)}, nil
+	return &BloqueioResp{Saida: n.Hash, Chave: p.Chave, IP: b.IP, Ate: time.Unix(0, b.AteNs).UTC().Format(time.RFC3339)}, nil
 }
 
-// Desbloquear removes a block (idempotent). saida is a hash or tag.
+// Desbloquear releases a block (idempotent). saida is a hash or tag.
 func (m *Manager) Desbloquear(saida, chave string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -589,8 +664,135 @@ func (m *Manager) Desbloquear(saida, chave string) error {
 	if n, ok := achar(m.be.Nodes(), saida); ok {
 		hash = n.Hash
 	}
-	delete(m.bloq, bkey{hash, chave})
-	return m.st.DeleteBloqueio(hash, chave)
+	if b, ok := m.bloq[bkey{hash, chave}]; ok {
+		m.liberarBloqueio(b, m.now(), "central", "desbloqueio")
+	}
+	return nil
+}
+
+// LiberarID releases the active block id on behalf of por, with a mandatory motivo.
+func (m *Manager) LiberarID(id int64, por, motivo string) error {
+	if strings.TrimSpace(motivo) == "" {
+		return erro(400, "invalido", "motivo é obrigatório")
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	now := m.now()
+	m.limpar(now)
+	for _, b := range m.bloq {
+		if b.ID == id {
+			m.liberarBloqueio(b, now, por, motivo)
+			return nil
+		}
+	}
+	return erro(404, "bloqueio_desconhecido", "bloqueio ativo não encontrado")
+}
+
+// --- GET /blacklist ---
+
+type BlacklistItem struct {
+	ID                int64  `json:"id"`
+	IP                string `json:"ip"`
+	Saida             string `json:"saida"`
+	SaidaTag          string `json:"saida_tag"`
+	Tipo              string `json:"tipo"`
+	Chave             string `json:"chave"`
+	Rotulo            string `json:"rotulo"`
+	Motivo            string `json:"motivo"`
+	Evidencia         string `json:"evidencia"`
+	Origem            string `json:"origem"`
+	Inicio            string `json:"inicio"` // "" quando desconhecido (bloqueio anterior à migração 21)
+	Fim               string `json:"fim"`
+	SegundosRestantes int    `json:"segundos_restantes"`
+	Vezes7d           int    `json:"vezes_7d"`
+}
+
+type BlacklistResumo struct {
+	IPsBarrados    int      `json:"ips_barrados"`
+	Tribunais      int      `json:"tribunais"`
+	ChavesSemSaida []string `json:"chaves_sem_saida"`
+}
+
+type BlacklistResp struct {
+	Items  []BlacklistItem `json:"items"`
+	Resumo BlacklistResumo `json:"resumo"`
+}
+
+// Blacklist lists the active blocks (filters are exact matches, "" = any), by fim asc.
+// The resumo always covers all active blocks.
+func (m *Manager) Blacklist(chave, motivo, tipo string) BlacklistResp {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	now := m.now()
+	m.limpar(now)
+	nodes := m.be.Nodes()
+	byHash := make(map[string]NodeInfo, len(nodes))
+	for _, n := range nodes {
+		byHash[n.Hash] = n
+	}
+	desde := now.Add(-7 * 24 * time.Hour).UnixNano()
+	bs := make([]state.Bloqueio, 0, len(m.bloq))
+	for _, b := range m.bloq {
+		bs = append(bs, b)
+	}
+	sort.Slice(bs, func(i, j int) bool {
+		if bs[i].AteNs != bs[j].AteNs {
+			return bs[i].AteNs < bs[j].AteNs
+		}
+		return bs[i].ID < bs[j].ID
+	})
+	resp := BlacklistResp{Items: []BlacklistItem{}, Resumo: BlacklistResumo{ChavesSemSaida: []string{}}}
+	ips, chaves := map[string]bool{}, map[string]bool{}
+	for _, b := range bs {
+		if b.IP != "" {
+			ips[b.IP] = true
+		} else {
+			ips[b.NodeHash] = true
+		}
+		chaves[b.Chave] = true
+		n := byHash[b.NodeHash]
+		if (chave != "" && b.Chave != chave) || (motivo != "" && b.Motivo != motivo) || (tipo != "" && n.Tipo != tipo) {
+			continue
+		}
+		rotulo := b.Chave
+		if ef, ok := m.efetivo(b.Chave); ok {
+			rotulo = ef.Rotulo
+		}
+		vezes := 1
+		if b.IP != "" {
+			if c, err := m.st.CountBloqueiosDesde(b.IP, b.Chave, desde); err != nil {
+				log.Printf("reservas: contar bloqueios 7d: %v", err)
+			} else {
+				vezes = c
+			}
+		}
+		ate := time.Unix(0, b.AteNs)
+		it := BlacklistItem{ID: b.ID, IP: b.IP, Saida: b.NodeHash, SaidaTag: n.Tag, Tipo: n.Tipo, Chave: b.Chave, Rotulo: rotulo,
+			Motivo: b.Motivo, Evidencia: b.Evidencia, Origem: b.Origem, Fim: ate.UTC().Format(time.RFC3339),
+			SegundosRestantes: int(ate.Sub(now).Seconds()), Vezes7d: vezes}
+		if b.InicioNs > 0 {
+			it.Inicio = time.Unix(0, b.InicioNs).UTC().Format(time.RFC3339)
+		}
+		resp.Items = append(resp.Items, it)
+	}
+	resp.Resumo.IPsBarrados, resp.Resumo.Tribunais = len(ips), len(chaves)
+	for _, ef := range m.cfg.Efetivos() {
+		elegiveis, barradas := 0, 0
+		for _, n := range nodes {
+			if !n.Healthy || !ef.aceita(n.Tipo) || (ef.PrioridadeMax != nil && n.Priority > *ef.PrioridadeMax) {
+				continue
+			}
+			elegiveis++
+			if _, blk := m.bloqueado(n.Hash, ef.Chave, now); blk {
+				barradas++
+			}
+		}
+		if elegiveis > 0 && barradas == elegiveis {
+			resp.Resumo.ChavesSemSaida = append(resp.Resumo.ChavesSemSaida, ef.Chave)
+		}
+	}
+	sort.Strings(resp.Resumo.ChavesSemSaida)
+	return resp
 }
 
 // ConfigYAML returns the stored YAML (or the defaults).

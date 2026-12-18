@@ -191,9 +191,8 @@ func (m *Manager) trocarLocked(n NodeInfo, motivo, chave string) (*TrocaResp, er
 	m.mu.Lock()
 	m.migrar(t.HashAntigo, t.HashNovo, t.IPNovo)
 	if chave != "" && t.IPNovo != "" && t.IPNovo != t.IPAntigo {
-		delete(m.bloq, bkey{t.HashNovo, chave})
-		if err := m.st.DeleteBloqueio(t.HashNovo, chave); err != nil {
-			log.Printf("reservas: desbloquear apos troca: %v", err)
+		if b, ok := m.bloq[bkey{t.HashNovo, chave}]; ok {
+			m.liberarBloqueio(b, m.now(), "sistema", "troca_ip")
 		}
 	}
 	m.mu.Unlock()

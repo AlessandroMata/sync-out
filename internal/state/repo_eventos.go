@@ -52,7 +52,7 @@ func (r *StateRepo) MigrarNodeHash(old, novo string) error {
 	}
 	defer func() { _ = tx.Rollback() }()
 	for _, q := range []string{
-		"UPDATE OR REPLACE bloqueios SET node_hash = ? WHERE node_hash = ?",
+		"UPDATE OR REPLACE bloqueios SET node_hash = ? WHERE node_hash = ? AND liberado_em_ns = 0",
 		"UPDATE OR REPLACE uso_diario SET node_hash = ? WHERE node_hash = ?",
 		"UPDATE OR REPLACE node_routing SET node_hash = ? WHERE node_hash = ?",
 	} {

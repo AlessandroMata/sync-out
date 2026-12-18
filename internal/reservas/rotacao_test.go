@@ -69,12 +69,21 @@ func (s *fakeStore) ListEventos(desde int64, limite int, tipo string, aposNs int
 	return out, nil
 }
 
+func (s *fakeStore) ativo(hash, chave string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, b := range s.rows {
+		if b.LiberadoEmNs == 0 && b.NodeHash == hash && b.Chave == chave {
+			return true
+		}
+	}
+	return false
+}
+
 func (s *fakeStore) MigrarNodeHash(old, novo string) error {
-	for k, b := range s.bloq {
-		if b.NodeHash == old {
-			delete(s.bloq, k)
-			b.NodeHash = novo
-			s.bloq[novo+"|"+b.Chave] = b
+	for i, b := range s.rows {
+		if b.NodeHash == old && b.LiberadoEmNs == 0 {
+			s.rows[i].NodeHash = novo
 		}
 	}
 	for k, n := range s.uso {
@@ -142,13 +151,13 @@ func TestRotacaoGatilhoSoQuandoTodasVpnBloqueadas(t *testing.T) {
 	bloq(t, e, "lista/n2", chaveESAJ)
 	eq(t, e.st.tipos(), []string{reservas.EvRotacaoIniciada, reservas.EvRotacaoConcluida})
 	// trocou a bloqueada há mais tempo (n1); desbloqueou n1 nessa chave; n2 segue bloqueada
-	if _, ok := e.st.bloq["n1b|"+chaveESAJ]; ok {
+	if e.st.ativo("n1b", chaveESAJ) {
 		t.Fatal("bloqueio da saída trocada deveria ter sido removido")
 	}
-	if _, ok := e.st.bloq["n1|"+chaveESAJ]; ok {
+	if e.st.ativo("n1", chaveESAJ) {
 		t.Fatal("bloqueio do hash antigo não migrou")
 	}
-	if _, ok := e.st.bloq["n2|"+chaveESAJ]; !ok {
+	if !e.st.ativo("n2", chaveESAJ) {
 		t.Fatal("n2 deveria seguir bloqueada")
 	}
 	if ev := e.st.ultimo(); ev.Saida != "lista/n1" || ev.Chave != chaveESAJ || ev.IPNovo != "9.9.10.0.0.1" {
@@ -190,7 +199,7 @@ func TestRotacaoTetoPorHora(t *testing.T) {
 	// 4º bloqueio fechou o tribunal: 1ª troca. Re-bloqueia a trocada: 2ª e 3ª; a 4ª passa do teto.
 	for i := 0; i < 3; i++ {
 		for _, n := range e.be.Nodes() {
-			if _, ok := e.st.bloq[n.Hash+"|"+chaveESAJ]; !ok {
+			if !e.st.ativo(n.Hash, chaveESAJ) {
 				bloq(t, e, n.Tag, chaveESAJ)
 			}
 		}
@@ -211,7 +220,7 @@ func TestRotacaoTetoPorHora(t *testing.T) {
 	e.ck.advance(time.Hour) // janela da hora passou; bloqueios vencidos
 	e.m.Saidas()            // varre os vencidos
 	for _, n := range e.be.Nodes() {
-		if _, ok := e.st.bloq[n.Hash+"|"+chaveESAJ]; !ok {
+		if !e.st.ativo(n.Hash, chaveESAJ) {
 			bloq(t, e, n.Tag, chaveESAJ)
 		}
 	}
@@ -281,8 +290,8 @@ func TestRotacaoMigraReservaLeaseBloqueioEUso(t *testing.T) {
 	if h, _ := e.be.lease("c1"); h != "n1b" {
 		t.Fatalf("lease aponta para %q", h)
 	}
-	if _, ok := e.st.bloq["n1b|8.05:PJE"]; !ok || len(e.st.bloq) != 1 {
-		t.Fatalf("bloqueios: %v", e.st.bloq)
+	if ativos, _ := e.st.ListBloqueios(); !e.st.ativo("n1b", "8.05:PJE") || len(ativos) != 1 {
+		t.Fatalf("bloqueios: %v", ativos)
 	}
 	for k := range e.st.uso {
 		if !strings.Contains(k, "|n1b|") {
@@ -336,7 +345,7 @@ func TestRotacaoFalhaDaApiNaoDerrubaNodeAntigo(t *testing.T) {
 	if h, _ := e.be.lease("c1"); h != "n1" {
 		t.Fatalf("lease mudou: %q", h)
 	}
-	if _, ok := e.st.bloq["n1|8.05:PJE"]; !ok {
+	if !e.st.ativo("n1", "8.05:PJE") {
 		t.Fatal("bloqueio sumiu")
 	}
 }
