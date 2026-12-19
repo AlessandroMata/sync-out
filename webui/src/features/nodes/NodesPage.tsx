@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createColumnHelper } from "@tanstack/react-table";
-import { AlertTriangle, Eraser, Globe, Plug, RefreshCw, Sparkles, X, Zap } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { AlertTriangle, Eraser, Globe, MoreHorizontal, Plug, RefreshCw, Sparkles, X, Zap } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { useLocation } from "react-router-dom";
 import { Badge } from "../../components/ui/Badge";
 import { Button } from "../../components/ui/Button";
@@ -290,6 +290,50 @@ function formatRate(bytesPerSec: number): string {
   return `${bytesPerSec} B/s`;
 }
 
+function RowMenu({ items }: { items: { label: string; icon: ReactNode; onClick: () => void; disabled?: boolean }[] }) {
+  const [pos, setPos] = useState<{ top: number; right: number } | null>(null);
+  useEffect(() => {
+    if (!pos) return;
+    const close = () => setPos(null);
+    window.addEventListener("click", close);
+    window.addEventListener("scroll", close, true);
+    window.addEventListener("resize", close);
+    return () => {
+      window.removeEventListener("click", close);
+      window.removeEventListener("scroll", close, true);
+      window.removeEventListener("resize", close);
+    };
+  }, [pos]);
+  return (
+    <div className="row-menu" onClick={(event) => event.stopPropagation()}>
+      <Button
+        size="sm"
+        variant="ghost"
+        aria-label="Ações"
+        title="Ações"
+        onClick={(event) => {
+          if (pos) return setPos(null);
+          event.nativeEvent.stopImmediatePropagation();
+          const r = event.currentTarget.getBoundingClientRect();
+          setPos({ top: r.bottom + 4, right: window.innerWidth - r.right });
+        }}
+      >
+        <MoreHorizontal size={16} />
+      </Button>
+      {pos ? (
+        <div className="row-menu-pop" style={{ top: pos.top, right: pos.right }}>
+          {items.map((it) => (
+            <button key={it.label} type="button" disabled={it.disabled} onClick={() => { setPos(null); it.onClick(); }}>
+              {it.icon}
+              {it.label}
+            </button>
+          ))}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 function RoutingNumberInput({
   value,
   min,
@@ -322,7 +366,7 @@ function RoutingNumberInput({
       max={max}
       title={title}
       value={draft}
-      style={{ width: "4rem" }}
+      style={{ width: 56 }}
       onChange={(e) => setDraft(e.target.value)}
       onBlur={commit}
       onKeyDown={(e) => {
@@ -709,7 +753,7 @@ export function NodesPage() {
           <span>{sortIndicator(sortBy === "numero", sortOrder)}</span>
         </button>
       ),
-      cell: (info) => `#${info.getValue()}`,
+      cell: (info) => <span style={{ whiteSpace: "nowrap" }}>#{info.getValue()}</span>,
     }),
     col.accessor((row) => firstTag(row), {
       id: "tag",
@@ -724,7 +768,7 @@ export function NodesPage() {
         const relayName = node.relay_node_tag || node.relay_node_hash;
         return (
           <div className="nodes-tag-cell">
-            <span title={info.getValue() as string}>{info.getValue() as string}</span>
+            <span title={info.getValue() as string}>{regionToFlag(node.region)} {info.getValue() as string}</span>
             {node.chain_proxy && (
               <small title={relayName || t("Não atribuída")}>
                 {t("Retransmissão: ")}
@@ -736,7 +780,7 @@ export function NodesPage() {
       },
     }),
     col.accessor("region", {
-      meta: { cls: "col-md" },
+      meta: { cls: "col-lo" },
       header: () => (
         <button type="button" className="table-sort-btn" onClick={() => changeSort("region")}>
           {t("Região")}
@@ -744,9 +788,9 @@ export function NodesPage() {
         </button>
       ),
       cell: (info) => {
-        const val = regionToFlag(info.getValue());
+        const val = info.getValue() || EMPTY;
         return (
-          <div style={{ maxWidth: "100px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={val}>
+          <div style={{ whiteSpace: "nowrap" }} title={regionToFlag(info.getValue())}>
             {val}
           </div>
         );
@@ -768,6 +812,7 @@ export function NodesPage() {
     }),
     col.display({
       id: "active_connections",
+      meta: { cls: "col-lo" },
       header: t("Conexões"),
       cell: (info) => {
         const n = info.row.original.active_connections ?? 0;
@@ -776,6 +821,7 @@ export function NodesPage() {
     }),
     col.display({
       id: "traffic",
+      meta: { cls: "col-md" },
       header: t("Tráfego"),
       cell: (info) => {
         const node = info.row.original;
@@ -791,8 +837,8 @@ export function NodesPage() {
     }),
     col.display({
       id: "reference_latency_ms",
-      meta: { cls: "col-md" },
-      header: t("Latência de referência"),
+      meta: { cls: "col-lo" },
+      header: t("Latência"),
       cell: (info) => {
         const node = info.row.original;
         const latencyMs = displayableReferenceLatencyMs(node);
@@ -807,7 +853,7 @@ export function NodesPage() {
       },
     }),
     col.accessor("last_latency_probe_attempt", {
-      meta: { cls: "col-lo" },
+      meta: { cls: "col-xl" },
       header: t("Última sondagem"),
       cell: (info) => formatRelativeTime(info.getValue()),
     }),
@@ -830,6 +876,7 @@ export function NodesPage() {
       ),
     }),
     col.accessor("tipo", {
+      meta: { cls: "col-md" },
       header: t("Tipo de saída"),
       cell: (info) => (
         <Select
@@ -845,6 +892,7 @@ export function NodesPage() {
     }),
     col.accessor("pool", {
       id: "pool",
+      meta: { cls: "col-md" },
       header: () => (
         <button type="button" className="table-sort-btn" onClick={() => changeSort("pool")}>
           {t("Pool")}
@@ -868,7 +916,7 @@ export function NodesPage() {
       ),
     }),
     col.accessor("weight", {
-      meta: { cls: "col-md" },
+      meta: { cls: "col-lo" },
       header: t("Peso"),
       cell: (info) => (
         <RoutingNumberInput
@@ -920,7 +968,7 @@ export function NodesPage() {
       },
     }),
     col.accessor("created_at", {
-      meta: { cls: "col-lo" },
+      meta: { cls: "col-xl" },
       header: () => (
         <button type="button" className="table-sort-btn" onClick={() => changeSort("created_at")}>
           {t("Criado em")}
@@ -948,51 +996,26 @@ export function NodesPage() {
       cell: (info) => {
         const node = info.row.original;
         return (
-          <div className="subscriptions-row-actions" onClick={(event) => event.stopPropagation()}>
-            <Button
-              size="sm"
-              variant="ghost"
-              title={t("Disparar sondagem de saída")}
-              onClick={() => void runProbeEgress(node.node_hash)}
-              disabled={isProbePending(node.node_hash, "egress")}
-            >
-              <Globe size={14} />
-            </Button>
-            <Button
-              size="sm"
-              variant="ghost"
-              title={t("Reconectar")}
-              onClick={() => reconnectMutation.mutate(node.node_hash)}
-              disabled={reconnectMutation.isPending && reconnectMutation.variables === node.node_hash}
-            >
-              <Plug size={14} />
-            </Button>
-            {isNordNode(node) ? (
-              <Button
-                size="sm"
-                variant="ghost"
-                title={t("Trocar IP")}
-                onClick={() => {
-                  const name = node.display_tag || node.node_hash;
-                  if (window.confirm(t("Trocar o servidor NordVPN do node {{name}}? O IP de saída muda e os leases migram para o novo servidor.", { name }))) {
-                    trocarIPMutation.mutate(node.node_hash);
-                  }
-                }}
-                disabled={trocarIPMutation.isPending}
-              >
-                <RefreshCw size={14} />
-              </Button>
-            ) : null}
-            <Button
-              size="sm"
-              variant="ghost"
-              title={t("Disparar sondagem de latência")}
-              onClick={() => void runProbeLatency(node.node_hash)}
-              disabled={isProbePending(node.node_hash, "latency")}
-            >
-              <Zap size={14} />
-            </Button>
-          </div>
+          <RowMenu
+            items={[
+              { label: t("Disparar sondagem de saída"), icon: <Globe size={14} />, onClick: () => void runProbeEgress(node.node_hash), disabled: isProbePending(node.node_hash, "egress") },
+              { label: t("Reconectar"), icon: <Plug size={14} />, onClick: () => reconnectMutation.mutate(node.node_hash), disabled: reconnectMutation.isPending && reconnectMutation.variables === node.node_hash },
+              ...(isNordNode(node)
+                ? [{
+                    label: t("Trocar IP"),
+                    icon: <RefreshCw size={14} />,
+                    disabled: trocarIPMutation.isPending,
+                    onClick: () => {
+                      const name = node.display_tag || node.node_hash;
+                      if (window.confirm(t("Trocar o servidor NordVPN do node {{name}}? O IP de saída muda e os leases migram para o novo servidor.", { name }))) {
+                        trocarIPMutation.mutate(node.node_hash);
+                      }
+                    },
+                  }]
+                : []),
+              { label: t("Disparar sondagem de latência"), icon: <Zap size={14} />, onClick: () => void runProbeLatency(node.node_hash), disabled: isProbePending(node.node_hash, "latency") },
+            ]}
+          />
         );
       },
     }),
@@ -1018,12 +1041,6 @@ export function NodesPage() {
 
           <div
             className="nodes-inline-filters"
-            style={{
-              display: "flex",
-              flexWrap: "wrap",
-              gap: "0.5rem",
-              alignItems: "flex-end",
-            }}
           >
             <div style={NODE_FILTER_ITEM_STYLE}>
               <label htmlFor="node-tag-keyword" style={{ fontSize: "0.75rem", color: "var(--text-secondary)" }}>
@@ -1126,7 +1143,7 @@ export function NodesPage() {
               </Select>
             </div>
 
-            <div style={{ display: "flex", gap: "0.5rem", marginBottom: "0.125rem", marginLeft: "auto" }}>
+            <div className="nodes-filter-actions">
               <Button size="sm" variant="secondary" onClick={refreshNodes} disabled={nodesQuery.isFetching} style={{ minHeight: "32px", height: "32px", padding: "0 0.75rem", display: "flex", alignItems: "center", gap: "0.25rem" }}>
                 <RefreshCw size={16} className={nodesQuery.isFetching ? "spin" : undefined} />
                 {t("Atualizar")}

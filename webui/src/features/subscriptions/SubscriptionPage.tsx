@@ -742,6 +742,7 @@ export function SubscriptionPage() {
         cell: (info) => <p className="subscriptions-name-cell">{info.getValue()}</p>,
       }),
       col.accessor("url", {
+        meta: { cls: "col-lo" },
         header: t("Fonte da lista"),
         cell: (info) => {
           const s = info.row.original;
@@ -767,6 +768,7 @@ export function SubscriptionPage() {
         },
       }),
       col.accessor("update_interval", {
+        meta: { cls: "col-lo" },
         header: t("Intervalo de atualização"),
         cell: (info) => formatGoDuration(info.getValue()),
       }),
@@ -780,6 +782,7 @@ export function SubscriptionPage() {
       }),
       col.display({
         id: "status",
+        meta: { cls: "col-md" },
         header: t("Atualizar status"),
         cell: (info) => {
           const s = info.row.original;
@@ -799,10 +802,12 @@ export function SubscriptionPage() {
         },
       }),
       col.accessor("last_checked", {
+        meta: { cls: "col-lo" },
         header: t("Última verificação"),
         cell: (info) => formatRelativeTime(info.getValue() || ""),
       }),
       col.accessor("last_updated", {
+        meta: { cls: "col-lo" },
         header: t("Última atualização"),
         cell: (info) => formatRelativeTime(info.getValue() || ""),
       }),
