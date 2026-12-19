@@ -22,6 +22,8 @@ const (
 
 // TailscaleMachine is one Headscale node plus its egress usage state.
 type TailscaleMachine struct {
+	ID            string   `json:"id"`
+	ChaveID       string   `json:"chave_id,omitempty"`
 	Nome          string   `json:"nome"`
 	IP            string   `json:"ip"`
 	Online        bool     `json:"online"`
@@ -32,6 +34,10 @@ type TailscaleMachine struct {
 }
 
 type headscaleNode struct {
+	ID         hsID `json:"id"`
+	PreAuthKey *struct {
+		ID hsID `json:"id"`
+	} `json:"preAuthKey"`
 	Name        string   `json:"name"`
 	GivenName   string   `json:"givenName"`
 	IPAddresses []string `json:"ipAddresses"`
@@ -43,7 +49,10 @@ type headscaleNode struct {
 }
 
 func (n headscaleNode) machine() (TailscaleMachine, bool) {
-	m := TailscaleMachine{Nome: n.GivenName, Online: n.Online, LastSeen: n.LastSeen}
+	m := TailscaleMachine{ID: string(n.ID), Nome: n.GivenName, Online: n.Online, LastSeen: n.LastSeen}
+	if n.PreAuthKey != nil {
+		m.ChaveID = string(n.PreAuthKey.ID)
+	}
 	if m.Nome == "" {
 		m.Nome = n.Name
 	}
@@ -57,30 +66,12 @@ func (n headscaleNode) machine() (TailscaleMachine, bool) {
 	return m, m.Nome != "" && m.IP != ""
 }
 
-var headscaleHTTP = &http.Client{Timeout: 10 * time.Second}
-
 func (s *ControlPlaneService) headscaleNodes(ctx context.Context) ([]TailscaleMachine, error) {
-	if s.EnvCfg == nil || s.EnvCfg.HeadscaleURL == "" {
-		return nil, invalidArg("headscale not configured (RESIN_HEADSCALE_URL)")
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, s.EnvCfg.HeadscaleURL+"/api/v1/node", nil)
-	if err != nil {
-		return nil, internal("headscale request", err)
-	}
-	req.Header.Set("Authorization", "Bearer "+s.EnvCfg.HeadscaleAPIKey)
-	resp, err := headscaleHTTP.Do(req)
-	if err != nil {
-		return nil, internal("headscale request", err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return nil, internal("headscale request", fmt.Errorf("status %d", resp.StatusCode))
-	}
 	var body struct {
 		Nodes []headscaleNode `json:"nodes"`
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
-		return nil, internal("headscale decode", err)
+	if err := s.hsDo(ctx, http.MethodGet, "/api/v1/node", nil, &body); err != nil {
+		return nil, err
 	}
 	var out []TailscaleMachine
 	for _, n := range body.Nodes {
@@ -209,6 +200,7 @@ func (s *ControlPlaneService) SyncTailscaleMachines(ctx context.Context) error {
 	for _, m := range ms {
 		byName[m.Nome] = m
 	}
+	s.autoSaidaLocked(ms, subs)
 	for nome, sub := range subs {
 		m, ok := byName[nome]
 		if !ok {
@@ -225,6 +217,9 @@ func (s *ControlPlaneService) SyncTailscaleMachines(ctx context.Context) error {
 func (s *ControlPlaneService) RunTailscaleSync(ctx context.Context, interval time.Duration) {
 	if s.EnvCfg == nil || s.EnvCfg.HeadscaleURL == "" {
 		return
+	}
+	if _, err := s.tsUserID(ctx); err != nil {
+		log.Printf("tailscale: usuário %q: %v", tsUserName, err)
 	}
 	t := time.NewTicker(interval)
 	defer t.Stop()

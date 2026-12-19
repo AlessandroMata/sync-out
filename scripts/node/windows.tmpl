@@ -1,0 +1,166 @@
+@echo off
+rem Instalador do node residencial sync-out para Windows (gerado pelo painel).
+rem Duplo clique para instalar. Para desinstalar: rode de novo e escolha D, ou use o argumento "desinstalar".
+net session >nul 2>&1
+if errorlevel 1 (
+  powershell -NoProfile -Command "Start-Process -FilePath '%~f0' -ArgumentList '%*' -Verb RunAs"
+  exit /b
+)
+set "PS1=%TEMP%\sync-out-node-%RANDOM%.ps1"
+powershell -NoProfile -Command "$t=[IO.File]::ReadAllText('%~f0',[Text.Encoding]::UTF8); $i=$t.IndexOf('#'+'PS_INICIO'); $c=($t.Substring($i) -split '\r?\n',2)[1]; [IO.File]::WriteAllText('%PS1%',$c,(New-Object Text.UTF8Encoding $true))"
+powershell -NoProfile -ExecutionPolicy Bypass -File "%PS1%" %*
+del "%PS1%" >nul 2>&1
+exit /b
+#PS_INICIO
+param([string]$Acao = '')
+$ErrorActionPreference = 'Stop'
+[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+$NOME = @@NOME@@
+$CHAVE = @@CHAVE@@
+$HS_HOST = @@HS_HOST@@
+$PORTA = 1080
+$Dir = Join-Path $env:ProgramData 'sync-out-node'
+New-Item -ItemType Directory -Force -Path $Dir | Out-Null
+$Log = Join-Path $Dir 'instalador.log'
+Start-Transcript -Path $Log -Append | Out-Null
+$TS = 'C:\Program Files\Tailscale\tailscale.exe'
+$Tarefas = @('sync-out-hs-tunel', 'sync-out-sing-box')
+
+function Remover-Tarefas {
+  foreach ($t in $Tarefas) {
+    if (Get-ScheduledTask -TaskName $t -ErrorAction SilentlyContinue) {
+      Stop-ScheduledTask -TaskName $t -ErrorAction SilentlyContinue
+      Unregister-ScheduledTask -TaskName $t -Confirm:$false
+    }
+  }
+  Get-Process -Name cloudflared, sing-box -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+}
+
+function Achar-Exe($nome, $extras) {
+  $c = Get-Command $nome -ErrorAction SilentlyContinue
+  if ($c) { return $c.Source }
+  foreach ($e in $extras) { if (Test-Path $e) { return $e } }
+  return $null
+}
+
+function Registrar-Tarefa($nome, $exe, $args) {
+  $acao = New-ScheduledTaskAction -Execute $exe -Argument $args
+  $gatilho = New-ScheduledTaskTrigger -AtStartup
+  $user = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
+  $cfg = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable `
+    -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) -ExecutionTimeLimit (New-TimeSpan -Seconds 0)
+  Register-ScheduledTask -TaskName $nome -Action $acao -Trigger $gatilho -Principal $user -Settings $cfg -Force | Out-Null
+  Start-ScheduledTask -TaskName $nome
+}
+
+try {
+  $instalado = [bool](Get-ScheduledTask -TaskName $Tarefas[0] -ErrorAction SilentlyContinue)
+  if ($Acao -eq '' -and $instalado) {
+    $r = Read-Host 'Este node ja esta instalado. Digite R para reinstalar ou D para desinstalar'
+    if ($r -match '^[dD]') { $Acao = 'desinstalar' }
+  }
+
+  if ($Acao -eq 'desinstalar') {
+    Remover-Tarefas
+    if (Test-Path $TS) { & $TS logout 2>$null }
+    Remove-Item -Recurse -Force (Join-Path $Dir 'sing-box') -ErrorAction SilentlyContinue
+    Remove-Item -Force (Join-Path $Dir 'sing-box.json'), (Join-Path $Dir 'rodar-sing-box.ps1') -ErrorAction SilentlyContinue
+    Write-Host 'Pronto: node removido (Tailscale e cloudflared continuam instalados).'
+    Start-Sleep -Seconds 8
+    return
+  }
+
+  # 1) Tailscale
+  if (-not (Test-Path $TS)) {
+    Write-Host 'Instalando Tailscale...'
+    if (Get-Command winget -ErrorAction SilentlyContinue) {
+      winget install --id Tailscale.Tailscale -e --silent --accept-package-agreements --accept-source-agreements | Out-Null
+    }
+    if (-not (Test-Path $TS)) {
+      $msi = Join-Path $env:TEMP 'tailscale.msi'
+      Invoke-WebRequest -UseBasicParsing 'https://pkgs.tailscale.com/stable/tailscale-setup-latest-amd64.msi' -OutFile $msi
+      Start-Process msiexec.exe -ArgumentList "/i `"$msi`" /quiet /norestart" -Wait
+    }
+  }
+  if (-not (Test-Path $TS)) { throw 'Nao consegui instalar o Tailscale.' }
+  Start-Service -Name Tailscale -ErrorAction SilentlyContinue
+
+  # 2) cloudflared
+  $cf = Achar-Exe 'cloudflared' @("${env:ProgramFiles(x86)}\cloudflared\cloudflared.exe", "$env:ProgramFiles\cloudflared\cloudflared.exe", (Join-Path $Dir 'cloudflared.exe'))
+  if (-not $cf) {
+    Write-Host 'Instalando cloudflared...'
+    if (Get-Command winget -ErrorAction SilentlyContinue) {
+      winget install --id Cloudflare.cloudflared -e --silent --accept-package-agreements --accept-source-agreements | Out-Null
+    }
+    $cf = Achar-Exe 'cloudflared' @("${env:ProgramFiles(x86)}\cloudflared\cloudflared.exe", "$env:ProgramFiles\cloudflared\cloudflared.exe")
+  }
+  if (-not $cf) {
+    $cf = Join-Path $Dir 'cloudflared.exe'
+    Invoke-WebRequest -UseBasicParsing 'https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.exe' -OutFile $cf
+  }
+
+  # 3) sing-box (release oficial do GitHub)
+  $sbDir = Join-Path $Dir 'sing-box'
+  $sb = Join-Path $sbDir 'sing-box.exe'
+  if (-not (Test-Path $sb)) {
+    Write-Host 'Instalando sing-box...'
+    $rel = Invoke-RestMethod -UseBasicParsing 'https://api.github.com/repos/SagerNet/sing-box/releases/latest'
+    $asset = $rel.assets | Where-Object { $_.name -match 'windows-amd64\.zip$' } | Select-Object -First 1
+    if (-not $asset) { throw 'Nao achei o sing-box para Windows.' }
+    $zip = Join-Path $env:TEMP 'sing-box.zip'
+    Invoke-WebRequest -UseBasicParsing $asset.browser_download_url -OutFile $zip
+    $tmp = Join-Path $env:TEMP 'sing-box-extraido'
+    Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
+    Expand-Archive -Path $zip -DestinationPath $tmp -Force
+    New-Item -ItemType Directory -Force -Path $sbDir | Out-Null
+    Get-ChildItem -Path $tmp -Recurse -Filter 'sing-box.exe' | Select-Object -First 1 | Copy-Item -Destination $sb -Force
+  }
+
+  # 4) tunel para o Headscale (sobe sozinho no boot)
+  Remover-Tarefas
+  Registrar-Tarefa 'sync-out-hs-tunel' $cf "access tcp --hostname $HS_HOST --url 127.0.0.1:18080"
+  for ($i = 0; $i -lt 20; $i++) {
+    if ((Test-NetConnection -ComputerName 127.0.0.1 -Port 18080 -WarningAction SilentlyContinue).TcpTestSucceeded) { break }
+    Start-Sleep -Seconds 1
+  }
+
+  # 5) entra na rede com a chave
+  $json = (& $TS status --json 2>$null) -join ''
+  if ($json -notmatch '"BackendState"\s*:\s*"Running"') {
+    & $TS up --login-server=http://127.0.0.1:18080 --authkey=$CHAVE --hostname=$NOME --advertise-tags=tag:residencial --accept-dns=false --unattended
+  }
+  $ip = ''
+  for ($i = 0; $i -lt 30 -and -not $ip; $i++) {
+    $ip = ((& $TS ip -4 2>$null) | Select-Object -First 1)
+    if (-not $ip) { Start-Sleep -Seconds 2 }
+  }
+  if (-not $ip) { throw 'O Tailscale nao recebeu IP.' }
+
+  # 6) SOCKS5 so no IP do Tailscale
+  $cfg = @"
+{
+  "log": {"level": "warn"},
+  "inbounds": [{"type": "socks", "tag": "in", "listen": "$ip", "listen_port": $PORTA}],
+  "outbounds": [{"type": "direct", "tag": "direct"}]
+}
+"@
+  $cfgPath = Join-Path $Dir 'sing-box.json'
+  [IO.File]::WriteAllText($cfgPath, $cfg, (New-Object Text.UTF8Encoding $false))
+  & $sb check -c $cfgPath
+  if ($LASTEXITCODE -ne 0) { throw 'Configuracao do sing-box invalida.' }
+  $runner = Join-Path $Dir 'rodar-sing-box.ps1'
+  $corpo = "for (`$i=0; `$i -lt 90; `$i++) { if (& '$TS' ip -4 2>`$null) { break }; Start-Sleep -Seconds 2 }`r`n& '$sb' run -c '$cfgPath'"
+  [IO.File]::WriteAllText($runner, $corpo, (New-Object Text.UTF8Encoding $true))
+  Registrar-Tarefa 'sync-out-sing-box' 'powershell.exe' "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$runner`""
+
+  Write-Host "Pronto: SOCKS5 em ${ip}:$PORTA (node $NOME). O computador precisa ficar ligado e sem dormir."
+  Start-Sleep -Seconds 8
+}
+catch {
+  Write-Host "ERRO: $($_.Exception.Message)"
+  Write-Host "Veja o registro em $Log"
+  Start-Sleep -Seconds 30
+}
+finally {
+  Stop-Transcript | Out-Null
+}

@@ -483,4 +483,4 @@ tribunais:
 - Pool inexistente no `PUT /tribunais/config` (também `dry_run`) ou no `PATCH` => 400 `config_invalida`.
 - `POST /reservas` filtra por pool além de tipo. Sem saída no ar dos pools aceitos => **409 `sem_saida_do_pool`** (`sem_saida_do_tipo` tem precedência quando nenhuma saída tem o tipo). Pool cheio => `sem_vaga` como antes.
 - `saidas_elegiveis` (`GET /tribunais`) e `chaves_sem_saida` (`GET /blacklist`) consideram o pool.
-- Exemplo: pool `domestico` com as casas residenciais + tribunal com `pools_aceitos: [domestico]`.
+- Exemplo: pool `domestico` com os nodes residenciais + tribunal com `pools_aceitos: [domestico]`.

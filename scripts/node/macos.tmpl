@@ -1,0 +1,112 @@
+#!/bin/bash
+# Instalador do node residencial sync-out para macOS (gerado pelo painel).
+# Duplo clique abre o Terminal. Desinstalar: bash este-arquivo.command desinstalar
+NOME=@@NOME@@
+CHAVE=@@CHAVE@@
+HS_HOST=@@HS_HOST@@
+PORTA=1080
+ACAO="${1:-instalar}"
+[ "$(id -u)" -eq 0 ] || { echo "Vai pedir a senha do Mac (sudo)..."; exec sudo -E bash "$0" "$@"; }
+set -u
+D=/usr/local/sync-out-node
+LOG=/var/log/sync-out-node.log
+mkdir -p "$D" /var/log
+exec > >(tee -a "$LOG") 2>&1
+echo "== sync-out-node $ACAO $(date)"
+PLISTS="com.syncout.tailscaled com.syncout.hs-tunel com.syncout.sing-box"
+
+if [ "$ACAO" = desinstalar ]; then
+  command -v tailscale >/dev/null && tailscale logout 2>/dev/null
+  for p in $PLISTS; do
+    launchctl bootout system "/Library/LaunchDaemons/$p.plist" 2>/dev/null
+    rm -f "/Library/LaunchDaemons/$p.plist"
+  done
+  rm -rf "$D"
+  echo "Pronto: node removido (os programas instalados continuam no Mac)."
+  exit 0
+fi
+
+ARQ=amd64; [ "$(uname -m)" = arm64 ] && ARQ=arm64
+BREW=""
+for b in /opt/homebrew/bin/brew /usr/local/bin/brew; do [ -x "$b" ] && BREW="$b" && break; done
+DONO="${SUDO_USER:-}"
+
+baixar() { curl -fsSL "$1" -o "$2"; }
+ultimo() { # repo do GitHub -> última versão sem "v"
+  curl -fsSL "https://api.github.com/repos/$1/releases/latest" | sed -n 's/.*"tag_name": *"v\{0,1\}\([^"]*\)".*/\1/p' | head -n1
+}
+bin() { # nome -> caminho
+  for c in "$D/bin/$1" "/opt/homebrew/bin/$1" "/usr/local/bin/$1"; do [ -x "$c" ] && { echo "$c"; return 0; }; done
+  return 1
+}
+
+mkdir -p "$D/bin"
+if [ -n "$BREW" ] && [ -n "$DONO" ]; then
+  for pkg in tailscale cloudflared sing-box; do
+    bin "$pkg" >/dev/null || sudo -u "$DONO" "$BREW" install "$pkg" || true
+  done
+fi
+if ! bin cloudflared >/dev/null; then
+  baixar "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-darwin-$ARQ.tgz" /tmp/cf.tgz &&
+    tar -xzf /tmp/cf.tgz -C "$D/bin" cloudflared && chmod +x "$D/bin/cloudflared"
+fi
+if ! bin sing-box >/dev/null; then
+  V="$(ultimo SagerNet/sing-box)"
+  baixar "https://github.com/SagerNet/sing-box/releases/download/v$V/sing-box-$V-darwin-$ARQ.tar.gz" /tmp/sb.tgz &&
+    tar -xzf /tmp/sb.tgz -C /tmp && cp "/tmp/sing-box-$V-darwin-$ARQ/sing-box" "$D/bin/sing-box" && chmod +x "$D/bin/sing-box"
+fi
+TS="$(bin tailscale || true)"; TSD="$(bin tailscaled || true)"; CF="$(bin cloudflared || true)"; SB="$(bin sing-box || true)"
+if [ -z "$TS" ] || [ -z "$TSD" ]; then
+  echo "ERRO: instale o Homebrew (https://brew.sh) e rode este arquivo de novo: o Tailscale só vem por lá."
+  exit 1
+fi
+[ -n "$CF" ] && [ -n "$SB" ] || { echo "ERRO: não consegui instalar cloudflared/sing-box (veja $LOG)"; exit 1; }
+
+daemon() { # label comando...
+  local label="$1"; shift
+  local args=""; for a in "$@"; do args="$args<string>$a</string>"; done
+  cat > "/Library/LaunchDaemons/$label.plist" <<PL
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>Label</key><string>$label</string>
+<key>ProgramArguments</key><array>$args</array>
+<key>RunAtLoad</key><true/><key>KeepAlive</key><true/>
+<key>StandardErrorPath</key><string>/var/log/$label.log</string>
+</dict></plist>
+PL
+  chmod 644 "/Library/LaunchDaemons/$label.plist"
+  launchctl bootout system "/Library/LaunchDaemons/$label.plist" 2>/dev/null
+  launchctl bootstrap system "/Library/LaunchDaemons/$label.plist"
+}
+
+daemon com.syncout.tailscaled "$TSD"
+daemon com.syncout.hs-tunel "$CF" access tcp --hostname "$HS_HOST" --url 127.0.0.1:18080
+for _ in $(seq 1 20); do (exec 3<>/dev/tcp/127.0.0.1/18080) 2>/dev/null && break; sleep 1; done
+for _ in $(seq 1 15); do [ -S /var/run/tailscaled.socket ] && break; sleep 1; done
+
+if ! "$TS" status 2>/dev/null | grep -q '^100\.'; then
+  "$TS" up --login-server=http://127.0.0.1:18080 --authkey="$CHAVE" --hostname="$NOME" \
+    --advertise-tags=tag:residencial --accept-dns=false
+fi
+TSIP=""
+for _ in $(seq 1 30); do TSIP="$("$TS" ip -4 2>/dev/null | head -n1)"; [ -n "$TSIP" ] && break; sleep 2; done
+[ -n "$TSIP" ] || { echo "ERRO: tailscale sem IP (veja $LOG)"; exit 1; }
+
+cat > "$D/sing-box.json" <<JSON
+{
+  "log": {"level": "warn"},
+  "inbounds": [{"type": "socks", "tag": "in", "listen": "$TSIP", "listen_port": $PORTA}],
+  "outbounds": [{"type": "direct", "tag": "direct"}]
+}
+JSON
+"$SB" check -c "$D/sing-box.json" || exit 1
+daemon com.syncout.sing-box /bin/sh -c "until $TS ip -4 | grep -q .; do sleep 2; done; exec $SB run -c $D/sing-box.json"
+
+echo "Pronto: SOCKS5 em $TSIP:$PORTA (node $NOME)."
+echo "Atenção: o Mac precisa ficar ligado e sem dormir para funcionar como saída."
+if [ -r /dev/tty ]; then
+  printf "Impedir que o Mac durma na tomada (pmset -c sleep 0)? [s/N] "
+  read -r R </dev/tty
+  case "$R" in s|S|sim|Sim) pmset -c sleep 0 && echo "Ok: não dorme mais ligado na tomada." ;; esac
+fi

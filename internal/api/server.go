@@ -141,6 +141,18 @@ func NewServerWithAddress(
 		// Tailscale machines (residential egress).
 		authed.Handle("GET /api/v1/tailscale/maquinas", HandleListTailscaleMachines(cp))
 		authed.Handle("PUT /api/v1/tailscale/maquinas/{nome}", HandlePutTailscaleMachine(cp))
+		authed.Handle("POST /api/v1/tailscale/maquinas/{id}/renomear", HandleRenomearTailscaleMaquina(cp))
+		authed.Handle("POST /api/v1/tailscale/maquinas/{id}/expirar", HandleExpirarTailscaleMaquina(cp))
+		authed.Handle("POST /api/v1/tailscale/maquinas/{id}/tags", HandleTagsTailscaleMaquina(cp))
+		authed.Handle("DELETE /api/v1/tailscale/maquinas/{id}", HandleRemoverTailscaleMaquina(cp))
+		authed.Handle("GET /api/v1/tailscale/chaves", HandleListTailscaleChaves(cp))
+		authed.Handle("POST /api/v1/tailscale/chaves", HandleCreateTailscaleChave(cp))
+		authed.Handle("POST /api/v1/tailscale/chaves/{id}/expirar", HandleExpireTailscaleChave(cp))
+		authed.Handle("POST /api/v1/tailscale/aprovar", HandleAprovarTailscale(cp))
+		authed.Handle("GET /api/v1/tailscale/historico", HandleHistoricoTailscale(cp))
+		authed.Handle("GET /api/v1/tailscale/instaladores", HandleListTailscaleInstaladores(cp))
+		authed.Handle("POST /api/v1/tailscale/instaladores", HandleCreateTailscaleInstalador(cp))
+		authed.Handle("GET /api/v1/tailscale/instaladores/{id}", HandleDownloadTailscaleInstalador(cp))
 
 		// GeoIP.
 		authed.Handle("GET /api/v1/geoip/status", HandleGeoIPStatus(cp))
