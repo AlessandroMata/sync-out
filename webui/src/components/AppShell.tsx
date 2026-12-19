@@ -15,7 +15,6 @@ import {
   Server,
   Scale,
   Settings,
-  Layers,
   Menu,
   X,
 } from "lucide-react";
@@ -38,8 +37,7 @@ const navItems: NavItem[] = [
   { label: "Painel geral", path: "/dashboard", icon: LayoutDashboard },
   { label: "Plataformas", path: "/platforms", icon: Server },
   { label: "Listas de saídas", path: "/subscriptions", icon: Rss },
-  { label: "Pool de saídas", path: "/nodes", icon: Network },
-  { label: "Pools", path: "/pools", icon: Layers },
+  { label: "Pools de saídas", path: "/nodes", icon: Network },
   { label: "Pontos de acesso", path: "/endpoints", icon: Cable },
   { label: "Máquinas Tailscale", path: "/tailscale", icon: Network },
   { label: "Firewall", path: "/firewall", icon: Shield },

@@ -20,7 +20,7 @@ import { formatDateTime, formatRelativeTime } from "../../lib/time";
 import { listPlatforms } from "../platforms/api";
 import type { Platform } from "../platforms/types";
 import { addPoolNodes, listPools } from "../pools/api";
-import { PoolBadge } from "../pools/PoolsPage";
+import { PoolBadge, PoolsBar } from "../pools/PoolsBar";
 import { listSubscriptions } from "../subscriptions/api";
 import { getNode, listNodes, probeEgress, probeLatency, reconnectAllNodes, reconnectNode, trocarIP, updateNodeRouting } from "./api";
 import type { NodeSummary } from "./types";
@@ -389,6 +389,7 @@ export function NodesPage() {
   const [sortOrder, setSortOrder] = useState<SortOrder>("asc");
   const [checked, setChecked] = useState<string[]>([]);
   const [movePool, setMovePool] = useState("");
+  const [poolFilter, setPoolFilter] = useState("");
   const poolsQuery = useQuery({ queryKey: ["pools"], queryFn: listPools });
   const poolList = poolsQuery.data ?? [];
   const [page, setPage] = useState(0);
@@ -432,10 +433,11 @@ export function NodesPage() {
   const subscriptions = subscriptionsQuery.data ?? [];
 
   const nodesQuery = useQuery({
-    queryKey: ["nodes", activeFilters, sortBy, sortOrder, page, pageSize],
+    queryKey: ["nodes", activeFilters, poolFilter, sortBy, sortOrder, page, pageSize],
     queryFn: () =>
       listNodes({
         ...activeFilters,
+        pool: poolFilter,
         sort_by: sortBy,
         sort_order: sortOrder,
         limit: pageSize,
@@ -1025,12 +1027,14 @@ export function NodesPage() {
     <section className="nodes-page">
       <header className="module-header">
         <div>
-          <h2>{t("Pool de saídas")}</h2>
+          <h2>{t("Pools de saídas")}</h2>
           <p className="module-description">{t("Localize rapidamente saídas anormais e sonde-as.")}</p>
         </div>
       </header>
 
       <ToastContainer toasts={toasts} onDismiss={dismissToast} />
+
+      <PoolsBar selected={poolFilter} onSelect={(nome) => { setPoolFilter(nome); setPage(0); setChecked([]); }} />
 
       <Card className="filter-card platform-list-card platform-directory-card">
         <div className="list-card-header">
