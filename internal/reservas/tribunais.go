@@ -415,7 +415,7 @@ func (m *Manager) Estatisticas(chave, janela string) (*EstatResp, error) {
 	for _, r := range rows {
 		por[r.Hora] = r
 	}
-	resp := &EstatResp{Chave: chave, Janela: janela, Tecnica: chave == ChavePonte, Serie: make([]EstatPonto, 0, horas),
+	resp := &EstatResp{Chave: chave, Janela: janela, Tecnica: EhTecnica(chave), Serie: make([]EstatPonto, 0, horas),
 		Totais: EstatTotais{Recusas: map[string]int{}}}
 	for h := ini; h <= fim; h += 3600 {
 		r := por[h]

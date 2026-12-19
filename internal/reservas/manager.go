@@ -548,8 +548,11 @@ const (
 	RotuloPonte = "fixação de ponte"
 )
 
+// EhTecnica: toda chave do "tribunal" 0.00 (0.00:PONTE, 0.00:PONTE_ISP...) é técnica.
+func EhTecnica(chave string) bool { return strings.HasPrefix(chave, "0.00:") }
+
 func rotuloDe(chave, rotulo string) string {
-	if chave == ChavePonte {
+	if EhTecnica(chave) {
 		return RotuloPonte
 	}
 	return rotulo
@@ -758,7 +761,7 @@ func (m *Manager) Blacklist(chave, motivo, tipo string) BlacklistResp {
 	resp := BlacklistResp{Items: []BlacklistItem{}, Resumo: BlacklistResumo{ChavesSemSaida: []string{}}}
 	ips, chaves := map[string]bool{}, map[string]bool{}
 	for _, b := range bs {
-		if b.Chave != ChavePonte {
+		if !EhTecnica(b.Chave) {
 			chaves[b.Chave] = true
 			if b.IP != "" {
 				ips[b.IP] = true
@@ -794,7 +797,7 @@ func (m *Manager) Blacklist(chave, motivo, tipo string) BlacklistResp {
 	}
 	resp.Resumo.IPsBarrados, resp.Resumo.Tribunais = len(ips), len(chaves)
 	for _, ef := range m.cfg.Efetivos() {
-		if ef.Chave == ChavePonte {
+		if EhTecnica(ef.Chave) {
 			continue
 		}
 		elegiveis, barradas := 0, 0
@@ -906,7 +909,7 @@ func (m *Manager) Status() []StatusTribunal {
 	}
 	out := []StatusTribunal{}
 	for _, ef := range m.cfg.Efetivos() {
-		st := StatusTribunal{Ativo: ef.Ativo, Chave: ef.Chave, Rotulo: rotuloDe(ef.Chave, ef.Rotulo), Tecnica: ef.Chave == ChavePonte, Hosts: ef.Hosts, Limites: ef.Limites, PrioridadeMax: ef.PrioridadeMax,
+		st := StatusTribunal{Ativo: ef.Ativo, Chave: ef.Chave, Rotulo: rotuloDe(ef.Chave, ef.Rotulo), Tecnica: EhTecnica(ef.Chave), Hosts: ef.Hosts, Limites: ef.Limites, PrioridadeMax: ef.PrioridadeMax,
 			TiposAceitos: append([]string{}, ef.TiposAceitos...),
 			UsoDiario:    []StatusUso{}, Bloqueios: []StatusBloqueio{}, Reservas: []StatusReserva{}}
 		for _, n := range nodes {

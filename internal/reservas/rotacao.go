@@ -257,7 +257,7 @@ func (m *Manager) Bloquear(p BloqueioPedido) (*BloqueioResp, error) {
 // of chave is blocked, within the caps; above them it records tribunal_parado.
 // "Blocked longest" is approximated by the earliest block expiry.
 func (m *Manager) verificarParada(chave string) {
-	if !m.opt.RotacaoAuto || chave == ChavePonte {
+	if !m.opt.RotacaoAuto || EhTecnica(chave) {
 		return
 	}
 	m.mu.Lock()
