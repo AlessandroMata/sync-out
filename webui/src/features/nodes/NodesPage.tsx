@@ -525,7 +525,7 @@ export function NodesPage() {
   });
 
   const nordSubIds = useMemo(
-    () => new Set((subscriptionsQuery.data ?? []).filter((s) => s.source_type === "nordvpn").map((s) => s.id)),
+    () => new Set((subscriptionsQuery.data ?? []).filter((s) => s.source_type === "nordvpn" || (s as { provedor?: string }).provedor === "nordvpn").map((s) => s.id)),
     [subscriptionsQuery.data],
   );
   const isNordNode = (n: NodeSummary) => n.tags.some((tag) => nordSubIds.has(tag.subscription_id));
