@@ -6,7 +6,7 @@ import { useI18n } from "../../i18n";
 import { NomeTribunal } from "../tribunais/nome";
 import { listEventos } from "./api";
 
-const TIPOS = ["rotacao_iniciada", "rotacao_concluida", "rotacao_falhou", "tribunal_parado", "ip_duplicado"];
+const TIPOS = ["rotacao_iniciada", "rotacao_concluida", "rotacao_falhou", "tribunal_parado", "ip_duplicado", "reserva_realocada"];
 
 export function EventosPage() {
   const { t } = useI18n();

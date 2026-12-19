@@ -115,6 +115,7 @@ func (p *GlobalNodePool) applyFeedback(hash node.Hash, version uint64, f node.Fe
 			if f.IP != nil {
 				e.SetEgressIP(*f.IP)
 				e.LastEgressUpdate.Store(now)
+				nodestats.IPsVistosGlobal.Registrar(hash.Hex(), f.IP.String())
 			}
 			if f.Region != nil {
 				e.SetEgressRegion(*f.Region)

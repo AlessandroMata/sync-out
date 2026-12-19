@@ -135,6 +135,10 @@ func RegisterReservasRoutes(mux *http.ServeMux, m *reservas.Manager, tok ScopedT
 		WriteJSON(w, http.StatusCreated, res)
 	})
 
+	central("GET /api/v1/reservas", func(w http.ResponseWriter, r *http.Request) {
+		WriteJSON(w, http.StatusOK, m.Reservas())
+	})
+
 	central("POST /api/v1/reservas/lote", func(w http.ResponseWriter, r *http.Request) {
 		var ps []reservas.Pedido
 		if err := DecodeBody(r, &ps); err != nil {

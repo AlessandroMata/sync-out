@@ -299,6 +299,9 @@ func (b *ReservasBackend) TrocarIP(hashHex string) (reservas.Troca, error) {
 				continue
 			}
 			b.migrarLeases(h, newH, newIP)
+			if b.probeEgress == nil { // produção; nos testes o probe é injetado
+				b.cp.PovoarIPsVistos(newH)
+			}
 			return reservas.Troca{
 				HashAntigo: h.Hex(), HashNovo: newH.Hex(), IPAntigo: oldIP.String(), IPNovo: newIP.String(),
 				ServidorAntigo: nodeServer(oldRaw), ServidorNovo: pick.Station,
@@ -397,6 +400,19 @@ func (b *ReservasBackend) migrarLeases(old, novo node.Hash, ip netip.Addr) {
 		}
 		return true
 	})
+}
+
+// LeaseNode returns the node hash the lease of conta points at.
+func (b *ReservasBackend) LeaseNode(conta string) (string, bool) {
+	p, ok := b.cp.Pool.GetPlatformByName(PublicaPlatformName)
+	if !ok {
+		return "", false
+	}
+	l := b.cp.Router.ReadLease(model.LeaseKey{PlatformID: p.ID, Account: conta})
+	if l == nil {
+		return "", false
+	}
+	return l.NodeHash, true
 }
 
 // DelLease removes the lease of conta (no-op when absent).

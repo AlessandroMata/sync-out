@@ -10,65 +10,40 @@ import (
 // mesmoIP makes n share the egress IP of o.
 func mesmoIP(n, o reservas.NodeInfo) reservas.NodeInfo { n.IP = o.IP; return n }
 
-func TestIPCompartilhadoVagaSomaDoisNodes(t *testing.T) {
+func TestIPCompartilhadoVagaPorNode(t *testing.T) {
 	n1 := nord("n1")
 	n2 := mesmoIP(nord("n2"), n1)
-	e := setup(t, cfgYAML, n1, n2) // ESAJ: 1 vaga por IP
-	if _, err := e.m.Reservar(reservas.Pedido{Chave: chaveESAJ, Conta: "a", TTLSegundos: 60}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := e.m.Reservar(reservas.Pedido{Chave: chaveESAJ, Conta: "b", TTLSegundos: 60}); codigo(t, err).Codigo != "sem_vaga" {
-		t.Fatalf("2ª reserva no mesmo IP deveria falhar: %v", err)
-	}
-	// com um IP distinto livre, a 2ª reserva passa
-	e3 := setup(t, cfgYAML, n1, n2, nord("n3"))
+	e := setup(t, cfgYAML, n1, n2) // ESAJ: 1 vaga por node (o IP de uma estação varia)
 	for _, c := range []string{"a", "b"} {
-		if _, err := e3.m.Reservar(reservas.Pedido{Chave: chaveESAJ, Conta: c, TTLSegundos: 60}); err != nil {
-			t.Fatal(err)
+		if _, err := e.m.Reservar(reservas.Pedido{Chave: chaveESAJ, Conta: c, TTLSegundos: 60}); err != nil {
+			t.Fatalf("mesmo IP em dois nodes: cada node tem a sua vaga: %v", err)
 		}
 	}
-	if _, err := e3.m.Reservar(reservas.Pedido{Chave: chaveESAJ, Conta: "c", TTLSegundos: 60}); codigo(t, err).Codigo != "sem_vaga" {
-		t.Fatalf("3ª reserva (2 IPs distintos) deveria falhar: %v", err)
+	if _, err := e.m.Reservar(reservas.Pedido{Chave: chaveESAJ, Conta: "c", TTLSegundos: 60}); codigo(t, err).Codigo != "sem_vaga" {
+		t.Fatalf("3ª reserva (2 nodes) deveria falhar: %v", err)
 	}
 }
 
-func TestIPCompartilhadoBloqueioVaiParaIrmao(t *testing.T) {
+func TestIPCompartilhadoBloqueioFicaNoNode(t *testing.T) {
 	n1 := nord("n1")
 	n2 := mesmoIP(nord("n2"), n1)
 	e := setup(t, cfgYAML, n1, n2)
 	if _, err := e.m.Bloquear(reservas.BloqueioPedido{Saida: "lista/n1", Chave: chaveESAJ, Minutos: 15}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.m.Reservar(reservas.Pedido{Chave: chaveESAJ, Conta: "a", TTLSegundos: 60}); codigo(t, err).Codigo != "bloqueado" {
-		t.Fatalf("irmão deveria estar bloqueado: %v", err)
+	if r, err := e.m.Reservar(reservas.Pedido{Chave: chaveESAJ, Conta: "a", TTLSegundos: 60}); err != nil || r.Saida != "n2" {
+		t.Fatalf("irmão com o mesmo IP atual segue livre: %v %+v", err, r)
 	}
-	for _, s := range e.m.Saidas() {
-		if s.Estado != "bloqueado" || len(s.IPCompartilhadoCom) != 1 {
+	for _, s := range e.m.Saidas() { // o IP atual repetido continua visível
+		if len(s.IPCompartilhadoCom) != 1 {
 			t.Fatalf("saída %+v", s)
 		}
 	}
-	// blacklist: o IP aparece uma vez, com as duas saídas
-	bl := e.m.Blacklist("", "", "")
-	if len(bl.Items) != 1 || len(bl.Items[0].Saidas) != 2 || bl.Resumo.IPsBarrados != 1 {
-		t.Fatalf("blacklist %+v", bl)
-	}
-	// bloquear o irmão só estende o mesmo bloqueio
-	if _, err := e.m.Bloquear(reservas.BloqueioPedido{Saida: "lista/n2", Chave: chaveESAJ, Minutos: 30}); err != nil {
-		t.Fatal(err)
-	}
-	if bl = e.m.Blacklist("", "", ""); len(bl.Items) != 1 {
-		t.Fatalf("bloqueio duplicado: %+v", bl.Items)
-	}
-	// desbloquear pelo irmão libera o IP
-	_ = e.m.Desbloquear("lista/n2", chaveESAJ)
-	if _, err := e.m.Reservar(reservas.Pedido{Chave: chaveESAJ, Conta: "a", TTLSegundos: 60}); err != nil {
-		t.Fatal(err)
-	}
 }
 
-func TestIPCompartilhadoUsoDiarioSoma(t *testing.T) {
+func TestIPCompartilhadoUsoDiarioPorNode(t *testing.T) {
 	yml := `
-padrao: {vagas_por_ip: 1, teto_diario_por_ip: 2, descanso_minutos: 15, intervalo_s: 5}
+padrao: {vagas_por_ip: 1, teto_diario_por_ip: 1, descanso_minutos: 15, intervalo_s: 5}
 tribunais:
   - {chave: "8.26:ESAJ", rotulo: "TJSP-eSAJ", hosts: ["esaj.tjsp.jus.br"]}
 `
@@ -81,16 +56,16 @@ tribunais:
 		e.ck.advance(2 * time.Second)
 	}
 	if _, err := e.m.Reservar(reservas.Pedido{Chave: chaveESAJ, Conta: "c", TTLSegundos: 60}); codigo(t, err).Codigo != "teto_diario" {
-		t.Fatalf("teto diário do IP deveria valer para os dois nodes: %v", err)
+		t.Fatalf("teto diário é por node: %v", err)
 	}
 }
 
-func TestIPCompartilhadoSaidasElegiveisPorIP(t *testing.T) {
+func TestIPCompartilhadoSaidasElegiveisPorNode(t *testing.T) {
 	n1 := nord("n1")
 	e := setup(t, cfgYAML, n1, mesmoIP(nord("n2"), n1), nord("n3"))
 	for _, st := range e.m.Status() {
-		if st.Chave == chaveESAJ && st.SaidasElegiveis != 2 {
-			t.Fatalf("saidas_elegiveis = %d, quer 2 (IPs distintos)", st.SaidasElegiveis)
+		if st.Chave == chaveESAJ && st.SaidasElegiveis != 3 {
+			t.Fatalf("saidas_elegiveis = %d, quer 3 (por node)", st.SaidasElegiveis)
 		}
 	}
 }

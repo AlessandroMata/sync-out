@@ -47,6 +47,7 @@ func (b *fakeBackend) DelLease(conta string) {
 	defer b.mu.Unlock()
 	delete(b.leases, conta)
 }
+func (b *fakeBackend) LeaseNode(conta string) (string, bool) { return b.lease(conta) }
 func (b *fakeBackend) lease(conta string) (string, bool) {
 	b.mu.Lock()
 	defer b.mu.Unlock()

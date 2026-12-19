@@ -276,7 +276,31 @@ func (s *ControlPlaneService) ReconnectNode(hashStr string) (*probe.EgressProbeR
 	if s.Reconnect == nil || !s.Reconnect(h) {
 		return nil, internal("reconnect failed", nil)
 	}
-	return s.ProbeEgress(hashStr)
+	res, err := s.ProbeEgress(hashStr)
+	s.PovoarIPsVistos(h)
+	return res, err
+}
+
+// Povoamento de ips_vistos: as estações NordVPN saem por mais de um IP, então
+// após (re)conectar ou trocar IP medimos mais ipsVistosProbes vezes, espaçadas.
+var (
+	ipsVistosProbes = 3
+	ipsVistosEspera = 20 * time.Second
+)
+
+// PovoarIPsVistos agenda (em background) os probes extras de egress de h.
+func (s *ControlPlaneService) PovoarIPsVistos(h node.Hash) {
+	if s.ProbeMgr == nil {
+		return
+	}
+	go func() {
+		for i := 0; i < ipsVistosProbes; i++ {
+			time.Sleep(ipsVistosEspera)
+			if _, err := s.ProbeMgr.ProbeEgressSync(h); err != nil {
+				return // node removido ou sem egress: nada a povoar
+			}
+		}
+	}()
 }
 
 // ReconnectAll tears down and rebuilds every node outbound and queues an egress probe for

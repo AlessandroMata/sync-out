@@ -23,6 +23,7 @@ const (
 	EvRotacaoFalhou    = "rotacao_falhou"
 	EvTribunalParado   = "tribunal_parado"
 	EvIPDuplicado      = "ip_duplicado"
+	EvReservaRealocada = "reserva_realocada"
 
 	provedorNordVPN = "nordvpn"
 	tipoVPN         = "vpn"
@@ -53,20 +54,23 @@ type TrocaResp struct {
 
 // EventoResp is an event as exposed by GET /eventos and the webhook.
 type EventoResp struct {
-	ID         int64          `json:"id"`
-	Tipo       string         `json:"tipo"`
-	Saida      string         `json:"saida"` // "<lista>/<tag>"
-	SaidaTag   string         `json:"saida_tag"`
-	Chave      string         `json:"chave"` // várias chaves separadas por vírgula em bloqueios_em_n_tribunais
-	Tribunal   TribunalNome   `json:"tribunal"`
-	Tribunais  []TribunalNome `json:"tribunais,omitempty"` // só quando Chave tem várias
-	Motivo     string         `json:"motivo"`
-	IPAntigo   string         `json:"ip_antigo"`
-	IPNovo     string         `json:"ip_novo"`
-	HashAntigo string         `json:"hash_antigo"`
-	HashNovo   string         `json:"hash_novo"`
-	Numero     int            `json:"numero"` // 0 = evento sem saída (ou saída removida)
-	Quando     string         `json:"quando"`
+	ID          int64          `json:"id"`
+	Tipo        string         `json:"tipo"`
+	Saida       string         `json:"saida"` // "<lista>/<tag>"
+	SaidaTag    string         `json:"saida_tag"`
+	Chave       string         `json:"chave"` // várias chaves separadas por vírgula em bloqueios_em_n_tribunais
+	Tribunal    TribunalNome   `json:"tribunal"`
+	Tribunais   []TribunalNome `json:"tribunais,omitempty"` // só quando Chave tem várias
+	Motivo      string         `json:"motivo"`
+	Conta       string         `json:"conta,omitempty"`
+	SaidaAntiga string         `json:"saida_antiga,omitempty"` // reserva_realocada: hash
+	SaidaNova   string         `json:"saida_nova,omitempty"`
+	IPAntigo    string         `json:"ip_antigo"`
+	IPNovo      string         `json:"ip_novo"`
+	HashAntigo  string         `json:"hash_antigo"`
+	HashNovo    string         `json:"hash_novo"`
+	Numero      int            `json:"numero"` // 0 = evento sem saída (ou saída removida)
+	Quando      string         `json:"quando"`
 }
 
 // numeros maps node hash -> numero fixo for the nodes currently in the pool.
@@ -89,6 +93,10 @@ func eventoResp(e state.Evento, numeros map[string]int) EventoResp {
 	}
 	r := EventoResp{ID: e.ID, Tipo: e.Tipo, Saida: e.Saida, SaidaTag: tag, Chave: e.Chave, Motivo: e.Motivo, IPAntigo: e.IPAntigo,
 		IPNovo: e.IPNovo, HashAntigo: e.HashAntigo, HashNovo: e.HashNovo, Numero: num, Quando: time.Unix(0, e.QuandoNs).UTC().Format(time.RFC3339)}
+	r.Conta = e.Conta
+	if e.Tipo == EvReservaRealocada {
+		r.SaidaAntiga, r.SaidaNova = e.HashAntigo, e.HashNovo
+	}
 	if strings.Contains(e.Chave, ",") {
 		for _, c := range strings.Split(e.Chave, ",") {
 			r.Tribunais = append(r.Tribunais, NomeTribunal(c))
@@ -251,6 +259,7 @@ func (m *Manager) migrar(old, novo, ip string) {
 		log.Printf("reservas: migrar hash %s->%s: %v", old, novo, err)
 	}
 	nodestats.FalhasGlobal.Migrar(old, novo)
+	nodestats.IPsVistosGlobal.Esquecer(old)
 	for _, r := range m.res {
 		if r.node == old {
 			r.node = novo

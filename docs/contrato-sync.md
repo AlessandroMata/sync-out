@@ -484,3 +484,21 @@ tribunais:
 - `POST /reservas` filtra por pool além de tipo. Sem saída no ar dos pools aceitos => **409 `sem_saida_do_pool`** (`sem_saida_do_tipo` tem precedência quando nenhuma saída tem o tipo). Pool cheio => `sem_vaga` como antes.
 - `saidas_elegiveis` (`GET /tribunais`) e `chaves_sem_saida` (`GET /blacklist`) consideram o pool.
 - Exemplo: pool `domestico` com as casas residenciais + tribunal com `pools_aceitos: [domestico]`.
+
+## IP de saída instável: vaga por node, `ips_vistos`
+
+As estações NordVPN saem por **mais de um IP** (o probe vê `.86.51`, a conta vê `.86.57` no mesmo node). Ninguém de fora pode confiar num IP único por node. Decisão:
+
+- **Vaga, teto diário e bloqueio são por NODE (estação)**, não por IP. Isso reverte a soma por IP de `fix/ip-duplicado`: dois nodes com o mesmo IP atual têm cada um as suas `vagas_por_ip` vagas. O **teto real por IP fica com o Sync central**, que mede de dentro da conta.
+- **`ips_vistos`**: cada node guarda os IPs de egress medidos nas últimas 24 h (cada probe acrescenta; 3 probes extras, 20 s de intervalo, após reconectar ou trocar IP). Persistido em `state.db` (`node_ips_vistos`, migração 26).
+  - `GET /saidas` e `GET /api/v1/nodes` expõem `ips_vistos: [{ip, visto_em}]` e `ip` (o último medido).
+  - `POST /api/v1/bloqueios` com `saida` = IP casa com o IP atual **e** com qualquer IP em `ips_vistos`. Se casar com mais de um node, bloqueia todos; a resposta mantém os campos do primeiro e traz `bloqueados: [{saida, chave, ip, ate}, …]` com a lista completa. `DELETE /api/v1/bloqueios/{saida}/{chave}` com IP libera todos eles.
+- **IP repetido** (`ip_compartilhado_com`, evento `ip_duplicado` e a troca por `ip_duplicado`) considera **só o IP atual medido no mesmo instante**, nunca `ips_vistos` (evita falso positivo).
+
+## Lease segue a reserva
+
+A reserva é a fonte; a lease das contas da plataforma `publica` sempre segue a reserva ativa (a de maior validade da conta).
+
+- Varredura a cada 30 s: lease ≠ node da reserva → se o node está no ar, a lease é religada a ele; se caiu (o roteador moveu a lease), a **reserva é realocada** para outro node elegível com vaga (mesmas regras de tipo, pool, bloqueio e teto; prefere o menos ocupado), reserva e lease juntas, com o evento `reserva_realocada` (`conta`, `chave`, `saida_antiga`, `saida_nova` = hashes, `motivo = saida_indisponivel`).
+- Sem vaga em outro node: a lease fica onde o roteador pôs, a reserva fica marcada `sem_vaga` e sai um único evento `reserva_realocada` com `motivo = sem_vaga`.
+- `GET /api/v1/reservas` (central ou admin): `[{chave, conta, saida, numero, ip, lease_saida, coerente, sem_vaga?, expira_em}]`, para auditoria; `coerente` = a lease da conta aponta para o node da reserva.

@@ -597,23 +597,25 @@ type NodeSummary struct {
 	CircuitOpenSince *string `json:"circuit_open_since"`
 	FailureCount     int     `json:"failure_count"`
 	nodestats.FalhasResumo
-	Serie24h                         []nodestats.SerieHora `json:"serie_24h,omitempty"`
-	EgressIP                         string                `json:"egress_ip,omitempty"`
-	Region                           string                `json:"region,omitempty"`
-	LastEgressUpdate                 string                `json:"last_egress_update,omitempty"`
-	LastLatencyProbeAttempt          string                `json:"last_latency_probe_attempt,omitempty"`
-	LastAuthorityLatencyProbeAttempt string                `json:"last_authority_latency_probe_attempt,omitempty"`
-	ReferenceLatencyMs               *float64              `json:"reference_latency_ms,omitempty"`
-	LastEgressUpdateAttempt          string                `json:"last_egress_update_attempt,omitempty"`
-	Tags                             []NodeTag             `json:"tags"`
-	ActiveConnections                int64                 `json:"active_connections"`
-	RxBytesPerSec                    int64                 `json:"rx_bytes_per_sec"`
-	TxBytesPerSec                    int64                 `json:"tx_bytes_per_sec"`
-	Priority                         int                   `json:"priority"`
-	Weight                           int                   `json:"weight"`
-	Tipo                             string                `json:"tipo"`
-	Numero                           int                   `json:"numero"`
-	Pool                             string                `json:"pool"`
+	IP                               string                  `json:"ip"`         // último IP de egress medido
+	IPsVistos                        []nodestats.IPVistoResp `json:"ips_vistos"` // IPs medidos nas últimas 24 h
+	Serie24h                         []nodestats.SerieHora   `json:"serie_24h,omitempty"`
+	EgressIP                         string                  `json:"egress_ip,omitempty"`
+	Region                           string                  `json:"region,omitempty"`
+	LastEgressUpdate                 string                  `json:"last_egress_update,omitempty"`
+	LastLatencyProbeAttempt          string                  `json:"last_latency_probe_attempt,omitempty"`
+	LastAuthorityLatencyProbeAttempt string                  `json:"last_authority_latency_probe_attempt,omitempty"`
+	ReferenceLatencyMs               *float64                `json:"reference_latency_ms,omitempty"`
+	LastEgressUpdateAttempt          string                  `json:"last_egress_update_attempt,omitempty"`
+	Tags                             []NodeTag               `json:"tags"`
+	ActiveConnections                int64                   `json:"active_connections"`
+	RxBytesPerSec                    int64                   `json:"rx_bytes_per_sec"`
+	TxBytesPerSec                    int64                   `json:"tx_bytes_per_sec"`
+	Priority                         int                     `json:"priority"`
+	Weight                           int                     `json:"weight"`
+	Tipo                             string                  `json:"tipo"`
+	Numero                           int                     `json:"numero"`
+	Pool                             string                  `json:"pool"`
 }
 
 // IsHealthyAndEnabled follows the node-summary health rule used by API/UI
@@ -640,6 +642,10 @@ func (s *ControlPlaneService) nodeEntryToSummary(h node.Hash, entry *node.NodeEn
 		FailureCount: int(entry.FailureCount.Load()),
 	}
 	ns.FalhasResumo = nodestats.FalhasGlobal.Resumo(h.Hex(), ns.FailureCount)
+	ns.IPsVistos = nodestats.IPsVistosGlobal.Resp(h.Hex())
+	if ip := entry.GetEgressIP(); ip.IsValid() {
+		ns.IP = ip.String()
+	}
 	ns.ActiveConnections, ns.RxBytesPerSec, ns.TxBytesPerSec = nodestats.Snapshot(h)
 	ns.Priority, ns.Weight = routing.DefaultPriority, routing.DefaultWeight
 	override, poolOverride := "", ""

@@ -43,6 +43,8 @@ type Backend interface {
 	// SetLease forces the sticky lease of the "publica" platform for conta.
 	SetLease(conta, nodeHash, ip string, expira time.Time) error
 	DelLease(conta string)
+	// LeaseNode is the node hash the "publica" lease of conta points at now.
+	LeaseNode(conta string) (string, bool)
 	// TrocarIP swaps the server of a NordVPN node keeping its tag, brings the
 	// tunnel up, measures the new egress IP and moves leases and routing
 	// preferences to the new node hash. The old node stays up on error.
@@ -170,6 +172,7 @@ type reserva struct {
 	numero                            int
 	expira                            time.Time
 	criada                            time.Time
+	semVaga                           bool // node caiu e não há outro com vaga: a lease ficou onde o roteador pôs
 }
 
 // Manager holds reservations (memory), blocks and daily usage (persisted).
@@ -255,6 +258,11 @@ func New(be Backend, st Store, opt Options) (*Manager, error) {
 			log.Printf("reservas: carregar falhas: %v", err)
 		}
 	}
+	if is, ok := st.(nodestats.IPsStore); ok {
+		if err := nodestats.IPsVistosGlobal.Load(is); err != nil {
+			log.Printf("reservas: carregar ips vistos: %v", err)
+		}
+	}
 	m.carregarRotacoes()
 	m.carregarReservas()
 	m.carregarCentral()
@@ -278,6 +286,11 @@ func (m *Manager) Run(ctx context.Context) {
 				log.Printf("reservas: flush falhas: %v", err)
 			}
 		}
+		if is, ok := m.st.(nodestats.IPsStore); ok {
+			if err := nodestats.IPsVistosGlobal.Flush(is); err != nil {
+				log.Printf("reservas: flush ips vistos: %v", err)
+			}
+		}
 		if err := m.FlushEstatisticas(); err != nil {
 			log.Printf("reservas: flush estatisticas: %v", err)
 		}
@@ -291,6 +304,7 @@ func (m *Manager) Run(ctx context.Context) {
 		case <-fl.C:
 			flush()
 		case <-rt.C:
+			m.verificarLeases()
 			m.flushReservas()
 			m.verificarDuplicados()
 		case <-mt.C:
@@ -383,15 +397,8 @@ func ipValido(s string) bool {
 	return err == nil
 }
 
-// chaveIP identifies the egress IP of n (its hash when it has none).
-func chaveIP(n NodeInfo) string {
-	if ipValido(n.IP) {
-		return n.IP
-	}
-	return n.Hash
-}
-
-// agrupar rebuilds the same-egress-IP groups from nodes. Caller holds mu.
+// agrupar rebuilds the same-current-egress-IP groups from nodes (só para
+// ip_compartilhado_com / ip_duplicado). Caller holds mu.
 func (m *Manager) agrupar(nodes []NodeInfo) {
 	por := map[string][]string{}
 	for _, n := range nodes {
@@ -409,13 +416,10 @@ func (m *Manager) agrupar(nodes []NodeInfo) {
 	}
 }
 
-// irmaos lists node and every node sharing its egress IP. Caller holds mu.
-func (m *Manager) irmaos(node string) []string {
-	if g, ok := m.grp[node]; ok {
-		return g
-	}
-	return []string{node}
-}
+// irmaos lists the nodes whose slots, usage and blocks count together with
+// node: só o próprio. O IP de egress de uma estação NordVPN varia, então vaga,
+// teto e bloqueio são por NODE; o teto real por IP fica com o Sync central.
+func (m *Manager) irmaos(node string) []string { return []string{node} }
 
 // blocoDe returns the active block of chave that applies to node: its own or a
 // same-IP sibling's (the one ending last). Caller holds mu.
@@ -457,22 +461,6 @@ func (m *Manager) ocupacao(chave string) (map[string]int, map[string]time.Time) 
 		occ[r.node]++
 		if s, ok := soon[r.node]; !ok || r.expira.Before(s) {
 			soon[r.node] = r.expira
-		}
-	}
-	// reservas de saídas com o mesmo IP de egress dividem a mesma vaga
-	somado, cedo := map[string]int{}, map[string]time.Time{}
-	for h, hs := range m.grp {
-		for _, o := range hs {
-			somado[h] += occ[o]
-			if s, ok := soon[o]; ok && (cedo[h].IsZero() || s.Before(cedo[h])) {
-				cedo[h] = s
-			}
-		}
-	}
-	for h, n := range somado {
-		occ[h] = n
-		if t, ok := cedo[h]; ok {
-			soon[h] = t
 		}
 	}
 	return occ, soon
@@ -734,6 +722,26 @@ type BloqueioResp struct {
 	Chave string `json:"chave"`
 	IP    string `json:"ip"`
 	Ate   string `json:"ate"`
+	// Bloqueados lista todo node bloqueado (saida = IP pode casar com vários).
+	Bloqueados []BloqueioResp `json:"bloqueados,omitempty"`
+}
+
+// acharTodos resolve saida (hash, tag ou IP) em todos os nodes que casam. Um IP
+// casa com o IP atual e com qualquer IP visto nas últimas 24 h (ips_vistos).
+func acharTodos(nodes []NodeInfo, saida string) []NodeInfo {
+	if n, ok := achar(nodes, saida); ok && net.ParseIP(saida) == nil {
+		return []NodeInfo{n}
+	}
+	if net.ParseIP(saida) == nil {
+		return nil
+	}
+	var out []NodeInfo
+	for _, n := range nodes {
+		if n.IP == saida || nodestats.IPsVistosGlobal.Tem(n.Hash, saida) {
+			out = append(out, n)
+		}
+	}
+	return out
 }
 
 func achar(nodes []NodeInfo, saida string) (NodeInfo, bool) {
@@ -793,8 +801,8 @@ func (m *Manager) bloquear(p BloqueioPedido) (*BloqueioResp, error) {
 	}
 	nodes := m.be.Nodes()
 	m.agrupar(nodes)
-	n, ok := achar(nodes, p.Saida)
-	if !ok {
+	alvos := acharTodos(nodes, p.Saida)
+	if len(alvos) == 0 {
 		return nil, erro(404, "saida_desconhecida", "saída não encontrada: "+p.Saida)
 	}
 	if ate.IsZero() {
@@ -804,10 +812,24 @@ func (m *Manager) bloquear(p BloqueioPedido) (*BloqueioResp, error) {
 		}
 		ate = now.Add(time.Duration(mins) * time.Minute)
 	}
-	k := bkey{n.Hash, p.Chave}
-	if b0, ok := m.blocoDe(n.Hash, p.Chave, now); ok { // bloqueio do IP já existe (nesta saída ou numa irmã)
-		k = bkey{b0.NodeHash, p.Chave}
+	var resp *BloqueioResp
+	for _, n := range alvos {
+		r, err := m.bloquearNode(n, p, ate, now)
+		if err != nil {
+			return nil, err
+		}
+		if resp == nil {
+			c := *r
+			resp = &c
+		}
+		resp.Bloqueados = append(resp.Bloqueados, *r)
 	}
+	return resp, nil
+}
+
+// bloquearNode blocks (n, p.Chave) until ate; an active block is only extended. Caller holds mu.
+func (m *Manager) bloquearNode(n NodeInfo, p BloqueioPedido, ate, now time.Time) (*BloqueioResp, error) {
+	k := bkey{n.Hash, p.Chave}
 	b, existe := m.bloq[k]
 	if existe {
 		if ate.UnixNano() > b.AteNs {
@@ -836,17 +858,21 @@ func (m *Manager) bloquear(p BloqueioPedido) (*BloqueioResp, error) {
 	return &BloqueioResp{Saida: n.Hash, Chave: p.Chave, IP: b.IP, Ate: time.Unix(0, b.AteNs).UTC().Format(time.RFC3339)}, nil
 }
 
-// Desbloquear releases a block (idempotent). saida is a hash or tag.
+// Desbloquear releases a block (idempotent). saida is a hash, tag or IP (current or seen).
 func (m *Manager) Desbloquear(saida, chave string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	hash := saida
 	nodes := m.be.Nodes()
 	m.agrupar(nodes)
-	if n, ok := achar(nodes, saida); ok {
-		hash = n.Hash
+	hashes := []string{hash}
+	if alvos := acharTodos(nodes, saida); len(alvos) > 0 {
+		hashes = hashes[:0]
+		for _, n := range alvos {
+			hashes = append(hashes, n.Hash)
+		}
 	}
-	for _, h := range m.irmaos(hash) {
+	for _, h := range hashes {
 		if b, ok := m.bloq[bkey{h, chave}]; ok {
 			m.liberarBloqueio(b, m.now(), "central", "desbloqueio")
 		}
@@ -931,15 +957,8 @@ func (m *Manager) Blacklist(chave, motivo, tipo string) BlacklistResp {
 	})
 	m.agrupar(nodes)
 	resp := BlacklistResp{Items: []BlacklistItem{}, Resumo: BlacklistResumo{ChavesSemSaida: []string{}}}
-	ips, chaves, vistos := map[string]bool{}, map[string]bool{}, map[string]bool{}
+	ips, chaves := map[string]bool{}, map[string]bool{}
 	for _, b := range bs {
-		if b.IP != "" { // um bloqueio por (IP, chave): duplicatas de saídas irmãs aparecem uma vez
-			if k := b.IP + "|" + b.Chave; vistos[k] {
-				continue
-			} else {
-				vistos[k] = true
-			}
-		}
 		if !EhTecnica(b.Chave) {
 			chaves[b.Chave] = true
 			if b.IP != "" {
@@ -1106,10 +1125,10 @@ func (m *Manager) Status() []StatusTribunal {
 		elegIP, totIP := map[string]bool{}, map[string]bool{} // IPs distintos, não saídas
 		for _, n := range nodes {
 			if _, blk := m.bloqueado(n.Hash, ef.Chave, now); n.Healthy && ef.aceita(n.Tipo, n.Pool) && !blk {
-				elegIP[chaveIP(n)] = true
+				elegIP[n.Hash] = true
 			}
-			if n.Healthy && (ef.PrioridadeMax == nil || n.Priority <= *ef.PrioridadeMax) && !totIP[chaveIP(n)] {
-				totIP[chaveIP(n)] = true
+			if n.Healthy && (ef.PrioridadeMax == nil || n.Priority <= *ef.PrioridadeMax) && !totIP[n.Hash] {
+				totIP[n.Hash] = true
 				st.Ocupacao.Total += ef.Limites.VagasPorIP
 			}
 		}
@@ -1160,18 +1179,19 @@ type SaidaBloqueio struct {
 
 // Saida is one egress as seen by the Sync central.
 type Saida struct {
-	Saida          string          `json:"saida"` // "<subscription>/<tag>" (id estável)
-	Hash           string          `json:"hash"`
-	Numero         int             `json:"numero"`
-	Tipo           string          `json:"tipo"`
-	Pool           string          `json:"pool"`
-	Provedor       string          `json:"provedor"`
-	Maquina        string          `json:"maquina"`
-	IP             string          `json:"ip"`
-	Estado         string          `json:"estado"` // no_ar | caiu | bloqueado
-	Desde          *string         `json:"desde,omitempty"`
-	ReservasAtivas int             `json:"reservas_ativas"`
-	Bloqueios      []SaidaBloqueio `json:"bloqueios"`
+	Saida          string                  `json:"saida"` // "<subscription>/<tag>" (id estável)
+	Hash           string                  `json:"hash"`
+	Numero         int                     `json:"numero"`
+	Tipo           string                  `json:"tipo"`
+	Pool           string                  `json:"pool"`
+	Provedor       string                  `json:"provedor"`
+	Maquina        string                  `json:"maquina"`
+	IP             string                  `json:"ip"`         // último IP medido
+	IPsVistos      []nodestats.IPVistoResp `json:"ips_vistos"` // IPs medidos nas últimas 24 h
+	Estado         string                  `json:"estado"`     // no_ar | caiu | bloqueado
+	Desde          *string                 `json:"desde,omitempty"`
+	ReservasAtivas int                     `json:"reservas_ativas"`
+	Bloqueios      []SaidaBloqueio         `json:"bloqueios"`
 	// IPCompartilhadoCom lista as outras saídas com o mesmo IP de egress.
 	IPCompartilhadoCom []string `json:"ip_compartilhado_com,omitempty"`
 	nodestats.FalhasResumo
@@ -1203,20 +1223,20 @@ func (m *Manager) Saidas() []Saida {
 		bl := []SaidaBloqueio{}
 		var comp []string
 		seen := map[string]bool{}
-		for _, h := range m.irmaos(n.Hash) { // bloqueio do IP vale para todas as saídas com ele
-			for _, b := range blocks[h] {
-				if !seen[b.Chave] {
-					seen[b.Chave] = true
-					bl = append(bl, b)
-				}
+		for _, b := range blocks[n.Hash] {
+			if !seen[b.Chave] {
+				seen[b.Chave] = true
+				bl = append(bl, b)
 			}
+		}
+		for _, h := range m.grp[n.Hash] { // IP de egress atual igual (medido agora)
 			if h != n.Hash {
 				comp = append(comp, tags[h])
 			}
 		}
 		sort.Strings(comp)
 		sort.Slice(bl, func(i, j int) bool { return bl[i].Chave < bl[j].Chave })
-		s := Saida{Saida: n.Tag, Hash: n.Hash, Numero: n.Numero, Tipo: n.Tipo, Pool: n.Pool, Provedor: n.Provedor, Maquina: m.opt.Maquina, IP: n.IP,
+		s := Saida{Saida: n.Tag, Hash: n.Hash, Numero: n.Numero, Tipo: n.Tipo, Pool: n.Pool, Provedor: n.Provedor, Maquina: m.opt.Maquina, IP: n.IP, IPsVistos: nodestats.IPsVistosGlobal.Resp(n.Hash),
 			Estado: "no_ar", ReservasAtivas: ativas[n.Hash], Bloqueios: bl, IPCompartilhadoCom: comp,
 			FalhasResumo: nodestats.FalhasGlobal.Resumo(n.Hash, n.FalhasConsecutivas)}
 		switch {
