@@ -14,11 +14,15 @@ import {
   type Estatisticas,
   type PatchTribunal,
   type Tribunal,
+  INTERVALO_MAX,
+  INTERVALO_MIN,
   TIPOS,
   aplicarCentral,
   deleteTribunal,
+  fmtSegundos,
   getEstatisticas,
   getHistorico,
+  intervaloInvalido,
   patchTribunal,
   tribunaisErrorMessage,
   unblock,
@@ -136,10 +140,12 @@ export function TribunalDrawer({ tribunal, central, divergencias, now, onClose, 
     ];
     for (const [key, text, old, min] of nums) {
       const n = Number(text);
-      if (text.trim() === "" || !Number.isInteger(n) || n < min) {
+      if (key === "intervalo_s") {
+        if (text.trim() === "" || intervaloInvalido(n)) return `intervalo_s: 0 ou ${INTERVALO_MIN} a ${INTERVALO_MAX}`;
+      } else if (text.trim() === "" || !Number.isInteger(n) || n < min) {
         return `${key} >= ${min}`;
       }
-      if (n !== old) (body as Record<string, number>)[key] = n;
+      if (Math.abs(n - old) > 1e-9) (body as Record<string, number>)[key] = n;
     }
     if ([...tipos].sort().join(",") !== [...tribunal.tipos_aceitos].sort().join(",")) body.tipos_aceitos = tipos;
     if ([...poolsAceitos].sort().join(",") !== [...(tribunal.pools_aceitos ?? [])].sort().join(",")) body.pools_aceitos = poolsAceitos;
@@ -180,16 +186,16 @@ export function TribunalDrawer({ tribunal, central, divergencias, now, onClose, 
     onError: (e) => notify("error", tribunaisErrorMessage(e)),
   });
   const divCampos = new Set(divergencias.map((d) => d.campo));
-  const centralVal = (value: unknown): string => {
+  const centralVal = (value: unknown, campo = ""): string => {
     if (value === null || value === undefined) return `— (${t("manter valor atual")})`;
     if (Array.isArray(value)) return value.length ? value.join(", ") : "∅";
     if (typeof value === "boolean") return value ? t("Ativado") : t("Desativado");
-    return String(value);
+    return campo === "intervalo_s" && typeof value === "number" ? fmtSegundos(value) : String(value);
   };
   const hint = (campo: string, value: unknown) =>
     central ? (
       <span className={`trib-sub trib-central${divCampos.has(campo) ? " trib-diverge" : ""}`}>
-        {t("Central")}: {centralVal(campo === "rotulo" && !value ? null : value)}
+        {t("Central")}: {centralVal(campo === "rotulo" && !value ? null : value, campo)}
       </span>
     ) : null;
   const release = useMutation({
@@ -285,7 +291,7 @@ export function TribunalDrawer({ tribunal, central, divergencias, now, onClose, 
           </div>
           <div className="row-gap-sm">
             <label className="field-label">{t("Intervalo (segundos)")}</label>
-            <Input type="number" min={0} value={intervalo} onChange={(event) => setIntervalo(event.target.value)} />
+            <Input type="number" min={INTERVALO_MIN} max={INTERVALO_MAX} step={0.1} value={intervalo} onChange={(event) => setIntervalo(event.target.value)} />
             {hint("intervalo_s", central?.intervalo_s)}
           </div>
           <div className="row-gap-sm">

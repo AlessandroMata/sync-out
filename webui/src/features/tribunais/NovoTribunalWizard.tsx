@@ -5,7 +5,7 @@ import { Card } from "../../components/ui/Card";
 import { Input } from "../../components/ui/Input";
 import { Textarea } from "../../components/ui/Textarea";
 import { useI18n } from "../../i18n";
-import { type PatchTribunal, TIPOS, createTribunal, tribunaisErrorMessage } from "./api";
+import { INTERVALO_MIN, type PatchTribunal, TIPOS, createTribunal, intervaloInvalido, tribunaisErrorMessage } from "./api";
 
 type Props = {
   onClose: () => void;
@@ -45,7 +45,9 @@ export function NovoTribunalWizard({ onClose, onCreated, notify }: Props) {
     if (step === 2) {
       for (const [key, text] of Object.entries(limites)) {
         const n = Number(text);
-        if (text.trim() !== "" && (!Number.isInteger(n) || n < (key === "vagas_por_ip" ? 1 : 0))) return `${key}: Número inválido`;
+        if (text.trim() === "") continue;
+        const ruim = key === "intervalo_s" ? intervaloInvalido(n) : !Number.isInteger(n) || n < (key === "vagas_por_ip" ? 1 : 0);
+        if (ruim) return `${key}: Número inválido`;
       }
     }
     if (step === 3 && !motivo.trim()) return t("O motivo é obrigatório");
@@ -122,6 +124,8 @@ export function NovoTribunalWizard({ onClose, onCreated, notify }: Props) {
                 <label className="field-label">{label}</label>
                 <Input
                   type="number"
+                  step={key === "intervalo_s" ? 0.1 : 1}
+                  min={key === "intervalo_s" ? INTERVALO_MIN : 0}
                   placeholder={t("Vazio = herda o padrão")}
                   value={limites[key]}
                   onChange={(event) => setLimites((cur) => ({ ...cur, [key]: event.target.value }))}

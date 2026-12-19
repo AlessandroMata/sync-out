@@ -1,16 +1,20 @@
 package reservas
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"log"
+	"math"
 	"net/http"
 	"net/url"
+	"reflect"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -42,7 +46,7 @@ type CentralItem struct {
 	VagasPorIP      *int     `json:"vagas_por_ip"`
 	TetoDiarioPorIP *int     `json:"teto_diario_por_ip"`
 	DescansoMinutos *int     `json:"descanso_minutos"`
-	IntervaloS      *int     `json:"intervalo_s"`
+	IntervaloS      *float64 `json:"intervalo_s"`
 	TiposAceitos    []string `json:"tipos_aceitos"`
 	Ativo           *bool    `json:"ativo"`
 	Fonte           string   `json:"fonte"`
@@ -55,6 +59,39 @@ type CentralItem struct {
 type centralDoc struct {
 	Versao    any           `json:"versao"`
 	Tribunais []CentralItem `json:"tribunais"`
+	Ruins     []string      `json:"-"` // "chave:campo" ignorados no parse
+}
+
+// msgRuins is the ultimo_erro of a doc that had ignored fields ("" if none).
+func (d *centralDoc) msgRuins() string {
+	if d == nil || len(d.Ruins) == 0 {
+		return ""
+	}
+	itens := map[string]bool{}
+	for _, r := range d.Ruins {
+		itens[r[:strings.LastIndex(r, ":")]] = true
+	}
+	return fmt.Sprintf("%d itens com campo inválido: %s", len(itens), strings.Join(d.Ruins, ", "))
+}
+
+func decNum(raw json.RawMessage, dst any) error {
+	d := json.NewDecoder(bytes.NewReader(raw))
+	d.UseNumber()
+	return d.Decode(dst)
+}
+
+// inteiroJSON accepts a JSON number with an exact integer value (3 or 3.0).
+func inteiroJSON(raw json.RawMessage) (*int, error) {
+	var n *json.Number
+	if err := json.Unmarshal(raw, &n); err != nil || n == nil {
+		return nil, err
+	}
+	f, err := strconv.ParseFloat(n.String(), 64)
+	if err != nil || f != math.Trunc(f) || math.Abs(f) > 1<<31 {
+		return nil, errors.New("não é inteiro")
+	}
+	i := int(f)
+	return &i, nil
 }
 
 func versaoStr(v any) string {
@@ -69,17 +106,61 @@ func versaoStr(v any) string {
 	return fmt.Sprint(v)
 }
 
+// parseCentral decodes the central document. A bad field/item does not reject
+// the document: it is ignored and listed in Ruins. nil = unusable document.
 func parseCentral(js string) *centralDoc {
 	if js == "" {
 		return nil
 	}
-	var d centralDoc
+	var raw struct {
+		Versao    any               `json:"versao"`
+		Tribunais []json.RawMessage `json:"tribunais"`
+	}
 	dec := json.NewDecoder(strings.NewReader(js))
 	dec.UseNumber()
-	if dec.Decode(&d) != nil {
+	if dec.Decode(&raw) != nil {
 		return nil
 	}
-	return &d
+	d := &centralDoc{Versao: raw.Versao}
+	for i, rm := range raw.Tribunais {
+		var m map[string]json.RawMessage
+		if json.Unmarshal(rm, &m) != nil {
+			d.Ruins = append(d.Ruins, fmt.Sprintf("#%d:item", i))
+			continue
+		}
+		var it CentralItem
+		ruim := func(campo string) { d.Ruins = append(d.Ruins, it.Chave+":"+campo) }
+		if json.Unmarshal(m["chave"], &it.Chave) != nil || it.Chave == "" {
+			d.Ruins = append(d.Ruins, fmt.Sprintf("#%d:chave", i))
+			continue
+		}
+		for _, f := range []struct {
+			nome string
+			dst  any
+		}{{"rotulo", &it.Rotulo}, {"hosts", &it.Hosts}, {"intervalo_s", &it.IntervaloS}, {"tipos_aceitos", &it.TiposAceitos},
+			{"ativo", &it.Ativo}, {"fonte", &it.Fonte}, {"confianca", &it.Confianca}, {"atualizado_em", &it.AtualizadoEm},
+			{"atualizado_por", &it.AtualizadoPor}, {"motivo", &it.Motivo}} {
+			if v, ok := m[f.nome]; ok && decNum(v, f.dst) != nil {
+				reflect.ValueOf(f.dst).Elem().SetZero() // Unmarshal pode deixar valor parcial
+				ruim(f.nome)
+			}
+		}
+		for _, f := range []struct {
+			nome string
+			dst  **int
+		}{{"vagas_por_ip", &it.VagasPorIP}, {"teto_diario_por_ip", &it.TetoDiarioPorIP}, {"descanso_minutos", &it.DescansoMinutos}} {
+			if v, ok := m[f.nome]; ok {
+				n, err := inteiroJSON(v)
+				if err != nil {
+					ruim(f.nome)
+					continue
+				}
+				*f.dst = n
+			}
+		}
+		d.Tribunais = append(d.Tribunais, it)
+	}
+	return d
 }
 
 func (it CentralItem) patch() Patch {
@@ -189,7 +270,7 @@ func (m *Manager) PollCentral(ctx context.Context) error {
 		return nil
 	}
 	m.cmu.Lock()
-	cen := m.cen
+	cen, atual := m.cen, m.cdoc
 	m.cmu.Unlock()
 	body, naoMudou, err := m.buscarCentral(ctx, cen.Versao)
 	var doc *centralDoc
@@ -197,14 +278,14 @@ func (m *Manager) PollCentral(ctx context.Context) error {
 	case err != nil:
 		cen.UltimoErro = err.Error()
 	case naoMudou:
-		cen.RecebidoEm, cen.UltimoErro = m.now().Unix(), ""
+		cen.RecebidoEm, cen.UltimoErro = m.now().Unix(), atual.msgRuins()
 	default:
 		if doc = parseCentral(string(body)); doc == nil {
 			err = errors.New("central: resposta inválida")
 			cen.UltimoErro = err.Error()
 			break
 		}
-		cen = state.Central{Versao: versaoStr(doc.Versao), RecebidoEm: m.now().Unix(), JSON: string(body)}
+		cen = state.Central{Versao: versaoStr(doc.Versao), RecebidoEm: m.now().Unix(), JSON: string(body), UltimoErro: doc.msgRuins()}
 	}
 	if e := cs.SetCentral(cen); e != nil {
 		log.Printf("reservas: gravar central: %v", e)
@@ -288,10 +369,13 @@ func difCentral(ef Efetivo, it CentralItem) []Divergencia {
 		c    *int
 		so   int
 	}{{"vagas_por_ip", it.VagasPorIP, ef.Limites.VagasPorIP}, {"teto_diario_por_ip", it.TetoDiarioPorIP, ef.Limites.TetoDiarioPorIP},
-		{"descanso_minutos", it.DescansoMinutos, ef.Limites.DescansoMinutos}, {"intervalo_s", it.IntervaloS, ef.Limites.IntervaloS}} {
+		{"descanso_minutos", it.DescansoMinutos, ef.Limites.DescansoMinutos}} {
 		if f.c != nil && *f.c != f.so {
 			add(f.nome, f.so, *f.c)
 		}
+	}
+	if it.IntervaloS != nil && math.Abs(*it.IntervaloS-ef.Limites.IntervaloS) > 1e-9 {
+		add("intervalo_s", ef.Limites.IntervaloS, *it.IntervaloS)
 	}
 	if it.TiposAceitos != nil && !slices.Equal(conjunto(it.TiposAceitos), conjunto(ef.TiposAceitos)) {
 		add("tipos_aceitos", conjunto(ef.TiposAceitos), conjunto(it.TiposAceitos))

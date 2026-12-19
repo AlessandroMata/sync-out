@@ -30,7 +30,7 @@ type Patch struct {
 	VagasPorIP      *int      `json:"vagas_por_ip"`
 	TetoDiarioPorIP *int      `json:"teto_diario_por_ip"`
 	DescansoMinutos *int      `json:"descanso_minutos"`
-	IntervaloS      *int      `json:"intervalo_s"`
+	IntervaloS      *float64  `json:"intervalo_s"`
 	TiposAceitos    *[]string `json:"tipos_aceitos"`
 	PoolsAceitos    *[]string `json:"pools_aceitos"`
 	Ativo           *bool     `json:"ativo"`
@@ -91,6 +91,15 @@ func identificar(motivo, autor, origem, token string) (string, string, *Erro) {
 	return autor, origem, nil
 }
 
+func ftoa(p *float64) string {
+	if p == nil {
+		return ""
+	}
+	return fmtF(*p)
+}
+
+func fmtF(f float64) string { return strconv.FormatFloat(f, 'f', -1, 64) }
+
 func itoa(p *int) string {
 	if p == nil {
 		return ""
@@ -112,7 +121,7 @@ func campos(t *Tribunal) [][2]string {
 	return [][2]string{
 		{"rotulo", t.Rotulo}, {"hosts", strings.Join(t.Hosts, ",")},
 		{"vagas_por_ip", itoa(t.VagasPorIP)}, {"teto_diario_por_ip", itoa(t.TetoDiarioPorIP)},
-		{"descanso_minutos", itoa(t.DescansoMinutos)}, {"intervalo_s", itoa(t.IntervaloS)},
+		{"descanso_minutos", itoa(t.DescansoMinutos)}, {"intervalo_s", ftoa(t.IntervaloS)},
 		{"tipos_aceitos", strings.Join(t.TiposAceitos, ",")}, {"pools_aceitos", strings.Join(t.PoolsAceitos, ",")}, {"ativo", ativo}, {"prioridade_max", prio},
 	}
 }
@@ -134,11 +143,11 @@ func historicoConfig(old, next Config) []state.Historico {
 	ol, nl := old.Padrao, next.Padrao
 	for _, f := range []struct {
 		nome string
-		o, n int
-	}{{"vagas_por_ip", ol.VagasPorIP, nl.VagasPorIP}, {"teto_diario_por_ip", ol.TetoDiarioPorIP, nl.TetoDiarioPorIP},
-		{"descanso_minutos", ol.DescansoMinutos, nl.DescansoMinutos}, {"intervalo_s", ol.IntervaloS, nl.IntervaloS}} {
+		o, n float64
+	}{{"vagas_por_ip", float64(ol.VagasPorIP), float64(nl.VagasPorIP)}, {"teto_diario_por_ip", float64(ol.TetoDiarioPorIP), float64(nl.TetoDiarioPorIP)},
+		{"descanso_minutos", float64(ol.DescansoMinutos), float64(nl.DescansoMinutos)}, {"intervalo_s", ol.IntervaloS, nl.IntervaloS}} {
 		if f.o != f.n {
-			out = append(out, state.Historico{Chave: "padrao", Campo: f.nome, Antes: strconv.Itoa(f.o), Depois: strconv.Itoa(f.n)})
+			out = append(out, state.Historico{Chave: "padrao", Campo: f.nome, Antes: fmtF(f.o), Depois: fmtF(f.n)})
 		}
 	}
 	om, nm := map[string]*Tribunal{}, map[string]*Tribunal{}

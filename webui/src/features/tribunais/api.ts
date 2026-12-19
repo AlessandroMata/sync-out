@@ -1,6 +1,12 @@
 import { ApiError, apiRequest } from "../../lib/api-client";
 import { getStoredAuthToken } from "../auth/auth-store";
 
+/** intervalo_s decimal (0,2 a 60; 0 = sem intervalo): 0.5 -> "0,5 s". */
+export const INTERVALO_MIN = 0.2;
+export const INTERVALO_MAX = 60;
+export const fmtSegundos = (n: number): string => `${n.toLocaleString("pt-BR", { maximumFractionDigits: 1 })} s`;
+export const intervaloInvalido = (n: number): boolean => Number.isNaN(n) || (n !== 0 && (n < INTERVALO_MIN || n > INTERVALO_MAX));
+
 export type Limites = {
   vagas_por_ip: number;
   teto_diario_por_ip: number;

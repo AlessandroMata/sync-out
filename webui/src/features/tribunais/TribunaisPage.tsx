@@ -8,7 +8,7 @@ import { Input } from "../../components/ui/Input";
 import { ToastContainer } from "../../components/ui/Toast";
 import { useToast } from "../../hooks/useToast";
 import { useI18n } from "../../i18n";
-import { type ConfigDiff, type Divergencia, aplicarCentral, getCentral, getConfigYaml, listTribunais, putConfigYaml, tribunaisErrorMessage } from "./api";
+import { type ConfigDiff, type Divergencia, aplicarCentral, fmtSegundos, getCentral, getConfigYaml, listTribunais, putConfigYaml, tribunaisErrorMessage } from "./api";
 import { NomeTribunal, foldText, tribunalLabel, tribunalSearchText } from "./nome";
 import { formatCountdown, useNow } from "./countdown";
 import { NovoTribunalWizard } from "./NovoTribunalWizard";
@@ -278,7 +278,7 @@ export function TribunaisPage() {
                       </div>
                     </td>
                     <td>{item.limites.vagas_por_ip}</td>
-                    <td>{item.limites.intervalo_s}s</td>
+                    <td>{fmtSegundos(item.limites.intervalo_s)}</td>
                     <td>{item.limites.teto_diario_por_ip || t("Sem teto")}</td>
                     <td>
                       <Badge variant={item.saidas_elegiveis === 0 ? "danger" : "success"}>
