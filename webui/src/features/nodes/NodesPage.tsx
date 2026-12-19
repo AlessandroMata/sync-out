@@ -291,20 +291,22 @@ function formatRate(bytesPerSec: number): string {
   return `${bytesPerSec} B/s`;
 }
 
-function RowMenu({ items }: { items: { label: string; icon: ReactNode; onClick: () => void; disabled?: boolean }[] }) {
-  const [pos, setPos] = useState<{ top: number; right: number } | null>(null);
-  useEffect(() => {
-    if (!pos) return;
-    const close = () => setPos(null);
-    window.addEventListener("click", close);
-    window.addEventListener("scroll", close, true);
-    window.addEventListener("resize", close);
-    return () => {
-      window.removeEventListener("click", close);
-      window.removeEventListener("scroll", close, true);
-      window.removeEventListener("resize", close);
-    };
-  }, [pos]);
+type MenuAberto = { id: string; top: number; right: number } | null;
+
+// O estado de "menu aberto" vive na página (por id da saída): a tabela é refeita a cada
+// atualização automática e o menu não pode fechar por causa disso.
+function RowMenu({
+  id,
+  menu,
+  setMenu,
+  items,
+}: {
+  id: string;
+  menu: MenuAberto;
+  setMenu: (m: MenuAberto) => void;
+  items: { label: string; icon: ReactNode; onClick: () => void; disabled?: boolean }[];
+}) {
+  const aberto = menu?.id === id;
   return (
     <div className="row-menu" onClick={(event) => event.stopPropagation()}>
       <Button
@@ -313,18 +315,18 @@ function RowMenu({ items }: { items: { label: string; icon: ReactNode; onClick: 
         aria-label="Ações"
         title="Ações"
         onClick={(event) => {
-          if (pos) return setPos(null);
+          if (aberto) return setMenu(null);
           event.nativeEvent.stopImmediatePropagation();
           const r = event.currentTarget.getBoundingClientRect();
-          setPos({ top: r.bottom + 4, right: window.innerWidth - r.right });
+          setMenu({ id, top: r.bottom + 4, right: window.innerWidth - r.right });
         }}
       >
         <MoreHorizontal size={16} />
       </Button>
-      {pos ? createPortal(
-        <div className="row-menu-pop" style={{ top: pos.top, right: pos.right }} onClick={(event) => event.stopPropagation()}>
+      {aberto && menu ? createPortal(
+        <div className="row-menu-pop" style={{ top: menu.top, right: menu.right }} onClick={(event) => event.stopPropagation()}>
           {items.map((it) => (
-            <button key={it.label} type="button" disabled={it.disabled} onClick={() => { setPos(null); it.onClick(); }}>
+            <button key={it.label} type="button" disabled={it.disabled} onClick={() => { setMenu(null); it.onClick(); }}>
               {it.icon}
               {it.label}
             </button>
@@ -381,6 +383,20 @@ function RoutingNumberInput({
 }
 
 export function NodesPage() {
+  const [menu, setMenu] = useState<MenuAberto>(null);
+  useEffect(() => {
+    if (!menu) return;
+    const fechar = () => setMenu(null);
+    const tecla = (e: KeyboardEvent) => { if (e.key === "Escape") setMenu(null); };
+    window.addEventListener("click", fechar);
+    window.addEventListener("resize", fechar);
+    window.addEventListener("keydown", tecla);
+    return () => {
+      window.removeEventListener("click", fechar);
+      window.removeEventListener("resize", fechar);
+      window.removeEventListener("keydown", tecla);
+    };
+  }, [menu]);
   const { locale, t } = useI18n();
   const location = useLocation();
   const [draftFilters, setDraftFilters] = useState<NodeFilterDraft>(() => draftFromQuery(location.search));
@@ -1000,6 +1016,9 @@ export function NodesPage() {
         const node = info.row.original;
         return (
           <RowMenu
+            id={node.node_hash}
+            menu={menu}
+            setMenu={setMenu}
             items={[
               { label: t("Disparar sondagem de saída"), icon: <Globe size={14} />, onClick: () => void runProbeEgress(node.node_hash), disabled: isProbePending(node.node_hash, "egress") },
               { label: t("Reconectar"), icon: <Plug size={14} />, onClick: () => reconnectMutation.mutate(node.node_hash), disabled: reconnectMutation.isPending && reconnectMutation.variables === node.node_hash },
