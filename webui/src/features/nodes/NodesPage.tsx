@@ -812,7 +812,7 @@ export function NodesPage() {
     }),
     col.display({
       id: "active_connections",
-      meta: { cls: "col-lo" },
+      meta: {},
       header: t("Conexões"),
       cell: (info) => {
         const n = info.row.original.active_connections ?? 0;
@@ -876,7 +876,7 @@ export function NodesPage() {
       ),
     }),
     col.accessor("tipo", {
-      meta: { cls: "col-md" },
+      meta: { cls: "col-lo" },
       header: t("Tipo de saída"),
       cell: (info) => (
         <Select
@@ -929,7 +929,7 @@ export function NodesPage() {
       ),
     }),
     col.accessor("falhas_24h", {
-      meta: { cls: "col-lo" },
+      meta: {},
       header: () => (
         <button type="button" className="table-sort-btn" onClick={() => changeSort("falhas_24h")}>
           Falhas 24h
