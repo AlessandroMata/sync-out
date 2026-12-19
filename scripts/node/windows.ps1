@@ -34,8 +34,8 @@ function Achar-Exe($nome, $extras) {
   return $null
 }
 
-function Registrar-Tarefa($nome, $exe, $args) {
-  $acao = New-ScheduledTaskAction -Execute $exe -Argument $args
+function Registrar-Tarefa($nome, $exe, $argumentos) {
+  $acao = New-ScheduledTaskAction -Execute $exe -Argument $argumentos
   $gatilho = New-ScheduledTaskTrigger -AtStartup
   $user = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
   $cfg = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable `
