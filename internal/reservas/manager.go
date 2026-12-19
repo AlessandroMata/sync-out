@@ -90,6 +90,17 @@ type Options struct {
 	// Troca por bloqueio em N tribunais distintos (RESIN_ROTACAO_MIN_TRIBUNAIS; 0 desliga).
 	RotacaoMinTribunais int
 
+	// IP único (RESIN_IPUNICO_INTERVALO, RESIN_IPUNICO_MAX_TENTATIVAS, RESIN_IPS_PROIBIDOS).
+	IPUnicoIntervalo     time.Duration // medição pela conta; default 2m
+	IPUnicoMaxTentativas int           // trocas seguidas por saída antes de ip_unico_falhou; default 6
+	IPUnicoEspera        time.Duration // espaço entre as 2 medições após cada troca; default 15s
+	IPsProibidos         []string
+	MedirProxy           string // proxy local da medição (http://127.0.0.1:<porta>); vazio = não mede
+	MedirToken           string // RESIN_PROXY_TOKEN (senha do usuário publica.<conta>)
+	MedirURL             string // default https://cloudflare.com/cdn-cgi/trace
+	// Medir substitui a medição por proxy (testes).
+	Medir func(ctx context.Context, conta string) (string, error)
+
 	// Sync central (SYNC_URL_CENTRAL, SYNC_TOKEN_SYNC_OUT, SYNC_CENTRAL_INTERVALO).
 	CentralURL       string // vazio = poller desligado
 	CentralToken     string
@@ -100,6 +111,7 @@ type Options struct {
 func OptionsFromEnv() Options {
 	o := Options{ProxyURL: os.Getenv("SYNC_OUT_PROXY_URL_INTERNO"), Maquina: os.Getenv("SYNC_OUT_MAQUINA")}
 	rotacaoOptionsFromEnv(&o)
+	ipUnicoOptionsFromEnv(&o)
 	o.CentralURL, o.CentralToken = os.Getenv("SYNC_URL_CENTRAL"), os.Getenv("SYNC_TOKEN_SYNC_OUT")
 	if d, err := time.ParseDuration(os.Getenv("SYNC_CENTRAL_INTERVALO")); err == nil && d > 0 {
 		o.CentralIntervalo = d
@@ -202,6 +214,12 @@ type Manager struct {
 	paradoEm   map[string]time.Time // chave|motivo -> último tribunal_parado; guarda trocaMu
 	rotHora    []time.Time
 
+	// IP único: ipConta/ipPausa/ipEv guardados por mu; ipMu = um ciclo por vez.
+	ipMu    sync.Mutex
+	ipConta map[string]ipMedido  // conta -> última medição
+	ipPausa map[string]time.Time // tag -> pausa após ip_unico_falhou
+	ipEv    map[string]time.Time // dedup de eventos (1/h)
+
 	purgeAt time.Time // última poda do histórico de bloqueios
 
 	// Snapshot do Sync central. Ordem de lock: mu, depois cmu.
@@ -253,6 +271,15 @@ func New(be Backend, st Store, opt Options) (*Manager, error) {
 	if m.opt.RotacaoPorHora <= 0 {
 		m.opt.RotacaoPorHora = defaultRotacaoPorHora
 	}
+	if m.opt.IPUnicoIntervalo <= 0 {
+		m.opt.IPUnicoIntervalo = defaultIPUnicoIntervalo
+	}
+	if m.opt.IPUnicoMaxTentativas <= 0 {
+		m.opt.IPUnicoMaxTentativas = defaultIPUnicoMax
+	}
+	if m.opt.IPUnicoEspera <= 0 {
+		m.opt.IPUnicoEspera = defaultIPUnicoEspera
+	}
 	if fs, ok := st.(nodestats.FalhasStore); ok {
 		if err := nodestats.FalhasGlobal.Load(fs); err != nil {
 			log.Printf("reservas: carregar falhas: %v", err)
@@ -280,6 +307,8 @@ func (m *Manager) Run(ctx context.Context) {
 	defer rt.Stop()
 	mt := time.NewTicker(time.Minute)
 	defer mt.Stop()
+	it := time.NewTicker(m.opt.IPUnicoIntervalo)
+	defer it.Stop()
 	flush := func() {
 		if fs, ok := m.st.(nodestats.FalhasStore); ok {
 			if err := nodestats.FalhasGlobal.Flush(fs); err != nil {
@@ -309,6 +338,8 @@ func (m *Manager) Run(ctx context.Context) {
 			m.verificarDuplicados()
 		case <-mt.C:
 			m.verificarMultiTribunais()
+		case <-it.C:
+			go m.cicloIPUnico(ctx)
 		case <-t.C:
 			m.mu.Lock()
 			m.limpar(m.now())
@@ -1194,6 +1225,10 @@ type Saida struct {
 	Bloqueios      []SaidaBloqueio         `json:"bloqueios"`
 	// IPCompartilhadoCom lista as outras saídas com o mesmo IP de egress.
 	IPCompartilhadoCom []string `json:"ip_compartilhado_com,omitempty"`
+	// IPConta é o IP medido pelo caminho da conta (o que vale); IP é o do probe.
+	IPConta *IPContaResp `json:"ip_conta,omitempty"`
+	// Unico é false quando o IP da conta repete em outra saída ativa (ou é proibido).
+	Unico bool `json:"unico"`
 	nodestats.FalhasResumo
 }
 
@@ -1213,6 +1248,7 @@ func (m *Manager) Saidas() []Saida {
 	for _, n := range nodes {
 		tags[n.Hash] = n.Tag
 	}
+	ipc, repetido := m.ipContaDe(now)
 	blocks := map[string][]SaidaBloqueio{}
 	for k, b := range m.bloq {
 		ate := time.Unix(0, b.AteNs)
@@ -1237,7 +1273,7 @@ func (m *Manager) Saidas() []Saida {
 		sort.Strings(comp)
 		sort.Slice(bl, func(i, j int) bool { return bl[i].Chave < bl[j].Chave })
 		s := Saida{Saida: n.Tag, Hash: n.Hash, Numero: n.Numero, Tipo: n.Tipo, Pool: n.Pool, Provedor: n.Provedor, Maquina: m.opt.Maquina, IP: n.IP, IPsVistos: nodestats.IPsVistosGlobal.Resp(n.Hash),
-			Estado: "no_ar", ReservasAtivas: ativas[n.Hash], Bloqueios: bl, IPCompartilhadoCom: comp,
+			Estado: "no_ar", ReservasAtivas: ativas[n.Hash], Bloqueios: bl, IPCompartilhadoCom: comp, IPConta: ipc[n.Hash], Unico: !repetido[n.Hash],
 			FalhasResumo: nodestats.FalhasGlobal.Resumo(n.Hash, n.FalhasConsecutivas)}
 		switch {
 		case !n.Healthy:

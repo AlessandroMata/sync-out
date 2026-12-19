@@ -136,6 +136,9 @@ func (m *Manager) carregarRotacoes() {
 		return
 	}
 	for _, e := range evs {
+		if e.Motivo == motivoIPUnico { // fluxo ip único não consome os tetos
+			continue
+		}
 		m.marcarRotacao(e.Saida, time.Unix(0, e.QuandoNs))
 	}
 }
@@ -228,7 +231,9 @@ func (m *Manager) TrocarIP(saida string) (*TrocaResp, error) {
 
 // trocarLocked runs one swap. Caller holds trocaMu and not mu.
 func (m *Manager) trocarLocked(n NodeInfo, motivo, chave string) (*TrocaResp, error) {
-	m.marcarRotacao(n.Tag, m.now())
+	if motivo != motivoIPUnico { // o fluxo ip único tem teto próprio
+		m.marcarRotacao(n.Tag, m.now())
+	}
 	m.registrar(state.Evento{Tipo: EvRotacaoIniciada, Saida: n.Tag, Chave: chave, Motivo: motivo, IPAntigo: n.IP, HashAntigo: n.Hash})
 	t, err := m.be.TrocarIP(n.Hash)
 	if err != nil {
@@ -262,6 +267,7 @@ func (m *Manager) migrar(old, novo, ip string) {
 	nodestats.IPsVistosGlobal.Esquecer(old)
 	for _, r := range m.res {
 		if r.node == old {
+			delete(m.ipConta, r.conta) // medição do IP antigo não vale mais
 			r.node = novo
 			m.suja[rkey{r.chave, r.conta}] = true
 			if ip != "" {
