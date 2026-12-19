@@ -441,6 +441,18 @@ func (p *GlobalNodePool) NodeTipo(override string, hash node.Hash) string {
 	return model.TipoDatacenter
 }
 
+// NodePool is the effective pool name: per-node override, else the holder
+// subscription's default, else "" (no pool).
+func (p *GlobalNodePool) NodePool(override string, hash node.Hash) string {
+	if override != "" {
+		return override
+	}
+	if sub := p.ResolveNodeSubscription(hash); sub != nil {
+		return sub.Pool()
+	}
+	return ""
+}
+
 // IsNodeDisabled reports whether a node is disabled by subscription state:
 // all referencing subscriptions are disabled (or missing / not applicable).
 func (p *GlobalNodePool) IsNodeDisabled(hash node.Hash) bool {

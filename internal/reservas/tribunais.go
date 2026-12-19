@@ -32,6 +32,7 @@ type Patch struct {
 	DescansoMinutos *int      `json:"descanso_minutos"`
 	IntervaloS      *int      `json:"intervalo_s"`
 	TiposAceitos    *[]string `json:"tipos_aceitos"`
+	PoolsAceitos    *[]string `json:"pools_aceitos"`
 	Ativo           *bool     `json:"ativo"`
 	Motivo          string    `json:"motivo"`
 	Autor           string    `json:"autor"`
@@ -59,6 +60,9 @@ func (p Patch) aplicar(t *Tribunal) {
 	}
 	if p.TiposAceitos != nil {
 		t.TiposAceitos = slices.Clone(*p.TiposAceitos)
+	}
+	if p.PoolsAceitos != nil {
+		t.PoolsAceitos = slices.Clone(*p.PoolsAceitos)
 	}
 	if p.Ativo != nil {
 		t.Ativo = p.Ativo
@@ -109,7 +113,7 @@ func campos(t *Tribunal) [][2]string {
 		{"rotulo", t.Rotulo}, {"hosts", strings.Join(t.Hosts, ",")},
 		{"vagas_por_ip", itoa(t.VagasPorIP)}, {"teto_diario_por_ip", itoa(t.TetoDiarioPorIP)},
 		{"descanso_minutos", itoa(t.DescansoMinutos)}, {"intervalo_s", itoa(t.IntervaloS)},
-		{"tipos_aceitos", strings.Join(t.TiposAceitos, ",")}, {"ativo", ativo}, {"prioridade_max", prio},
+		{"tipos_aceitos", strings.Join(t.TiposAceitos, ",")}, {"pools_aceitos", strings.Join(t.PoolsAceitos, ",")}, {"ativo", ativo}, {"prioridade_max", prio},
 	}
 }
 
@@ -183,6 +187,9 @@ func (m *Manager) copiaConfig() Config {
 // history rows and activates it. Caller holds mu.
 func (m *Manager) efetivar(next Config, yml string, rows []state.Historico) error {
 	if err := next.validate(); err != nil {
+		return erro(400, "config_invalida", err.Error())
+	}
+	if err := m.poolsExistem(next); err != nil {
 		return erro(400, "config_invalida", err.Error())
 	}
 	if yml == "" {

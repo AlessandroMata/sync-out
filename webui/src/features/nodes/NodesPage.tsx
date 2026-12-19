@@ -18,6 +18,8 @@ import { readPageSize, savePageSize } from "../../lib/page-size";
 import { formatDateTime, formatRelativeTime } from "../../lib/time";
 import { listPlatforms } from "../platforms/api";
 import type { Platform } from "../platforms/types";
+import { addPoolNodes, listPools } from "../pools/api";
+import { PoolBadge } from "../pools/PoolsPage";
 import { listSubscriptions } from "../subscriptions/api";
 import { getNode, listNodes, probeEgress, probeLatency, reconnectAllNodes, reconnectNode, trocarIP, updateNodeRouting } from "./api";
 import type { NodeSummary } from "./types";
@@ -321,6 +323,10 @@ export function NodesPage() {
   );
   const [sortBy, setSortBy] = useState<NodeSortBy>("tag");
   const [sortOrder, setSortOrder] = useState<SortOrder>("asc");
+  const [checked, setChecked] = useState<string[]>([]);
+  const [movePool, setMovePool] = useState("");
+  const poolsQuery = useQuery({ queryKey: ["pools"], queryFn: listPools });
+  const poolList = poolsQuery.data ?? [];
   const [page, setPage] = useState(0);
   const [pageSize, setPageSize] = useState<number>(() => readPageSize("nodes", PAGE_SIZE_OPTIONS, 200));
   const [selectedNodeHash, setSelectedNodeHash] = useState("");
@@ -465,10 +471,29 @@ export function NodesPage() {
   });
 
   const routingMutation = useMutation({
-    mutationFn: async (v: { hash: string; patch: { priority?: number; weight?: number; tipo?: string } }) =>
+    mutationFn: async (v: { hash: string; patch: { priority?: number; weight?: number; tipo?: string; pool?: string } }) =>
       updateNodeRouting(v.hash, v.patch),
     onSuccess: async () => {
       await refreshNodes();
+    },
+    onError: async (error) => {
+      await refreshNodes();
+      showToast("error", formatApiErrorMessage(error, t));
+    },
+  });
+
+  const moveMutation = useMutation({
+    mutationFn: async (v: { pool: string; hashes: string[] }) => {
+      if (v.pool) {
+        await addPoolNodes(v.pool, v.hashes);
+      } else {
+        await Promise.all(v.hashes.map((h) => updateNodeRouting(h, { pool: "" })));
+      }
+    },
+    onSuccess: async () => {
+      setChecked([]);
+      await refreshNodes();
+      await queryClient.invalidateQueries({ queryKey: ["pools"] });
     },
     onError: async (error) => {
       await refreshNodes();
@@ -626,6 +651,39 @@ export function NodesPage() {
   const col = createColumnHelper<NodeSummary>();
 
   const nodeColumns = [
+    col.display({
+      id: "sel",
+      header: () => (
+        <input
+          type="checkbox"
+          aria-label={t("已选节点")}
+          checked={nodes.length > 0 && nodes.every((n) => checked.includes(n.node_hash))}
+          onChange={(event) => setChecked(event.target.checked ? nodes.map((n) => n.node_hash) : [])}
+          onClick={(event) => event.stopPropagation()}
+        />
+      ),
+      cell: (info) => {
+        const h = info.row.original.node_hash;
+        return (
+          <input
+            type="checkbox"
+            checked={checked.includes(h)}
+            onChange={() => setChecked((cur) => (cur.includes(h) ? cur.filter((x) => x !== h) : [...cur, h]))}
+            onClick={(event) => event.stopPropagation()}
+          />
+        );
+      },
+    }),
+    col.accessor("numero", {
+      id: "numero",
+      header: () => (
+        <button type="button" className="table-sort-btn" onClick={() => changeSort("numero")}>
+          #
+          <span>{sortIndicator(sortBy === "numero", sortOrder)}</span>
+        </button>
+      ),
+      cell: (info) => `#${info.getValue()}`,
+    }),
     col.accessor((row) => firstTag(row), {
       id: "tag",
       header: () => (
@@ -749,6 +807,30 @@ export function NodesPage() {
             <option key={v} value={v}>{v}</option>
           ))}
         </Select>
+      ),
+    }),
+    col.accessor("pool", {
+      id: "pool",
+      header: () => (
+        <button type="button" className="table-sort-btn" onClick={() => changeSort("pool")}>
+          {t("所属池")}
+          <span>{sortIndicator(sortBy === "pool", sortOrder)}</span>
+        </button>
+      ),
+      cell: (info) => (
+        <div>
+          <PoolBadge nome={info.getValue()} cor={poolList.find((p) => p.nome === info.getValue())?.cor} />
+          <Select
+            value={info.getValue()}
+            aria-label={t("所属池")}
+            onChange={(event) => routingMutation.mutate({ hash: info.row.original.node_hash, patch: { pool: event.target.value } })}
+          >
+            <option value="">{t("无池")}</option>
+            {poolList.map((p) => (
+              <option key={p.nome} value={p.nome}>{p.nome}</option>
+            ))}
+          </Select>
+        </div>
       ),
     }),
     col.accessor("weight", {
@@ -1026,6 +1108,21 @@ export function NodesPage() {
           <div className="empty-box">
             <Sparkles size={16} />
             <p>{t("没有匹配的节点")}</p>
+          </div>
+        ) : null}
+
+        {checked.length ? (
+          <div className="row-gap-sm">
+            <span>{t("已选节点")}: {checked.length}</span>
+            <Select value={movePool} aria-label={t("移入池")} onChange={(event) => setMovePool(event.target.value)}>
+              <option value="">{t("无池")}</option>
+              {poolList.map((p) => (
+                <option key={p.nome} value={p.nome}>{p.nome}</option>
+              ))}
+            </Select>
+            <Button disabled={moveMutation.isPending} onClick={() => moveMutation.mutate({ pool: movePool, hashes: checked })}>
+              {t("移入池")}
+            </Button>
           </div>
         ) : null}
 

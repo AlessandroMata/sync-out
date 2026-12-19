@@ -30,6 +30,8 @@ export type NodeSummary = {
   priority: number;
   weight: number;
   tipo: string;
+  numero: number;
+  pool: string;
 };
 
 export type PageResponse<T> = {
@@ -41,13 +43,14 @@ export type PageResponse<T> = {
   unique_healthy_egress_ips: number;
 };
 
-export type NodeSortBy = "tag" | "created_at" | "failure_count" | "region" | "priority";
+export type NodeSortBy = "tag" | "created_at" | "failure_count" | "region" | "priority" | "numero" | "pool";
 export type SortOrder = "asc" | "desc";
 
 export type NodeListFilters = {
   platform_id?: string;
   subscription_id?: string;
   tag_keyword?: string;
+  pool?: string;
   region?: string;
   egress_ip?: string;
   probed_since?: string;

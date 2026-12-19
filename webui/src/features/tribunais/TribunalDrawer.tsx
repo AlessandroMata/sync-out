@@ -1,3 +1,4 @@
+import { listPools } from "../pools/api";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Save, Trash2, X } from "lucide-react";
 import { useState } from "react";
@@ -97,6 +98,8 @@ export function TribunalDrawer({ tribunal, now, onClose, onChanged, notify }: Pr
   const [descanso, setDescanso] = useState(String(cur.descanso_minutos));
   const [intervalo, setIntervalo] = useState(String(cur.intervalo_s));
   const [tipos, setTipos] = useState<string[]>(tribunal.tipos_aceitos);
+  const [poolsAceitos, setPoolsAceitos] = useState<string[]>(tribunal.pools_aceitos ?? []);
+  const poolsQuery = useQuery({ queryKey: ["pools"], queryFn: listPools });
   const [ativo, setAtivo] = useState(tribunal.ativo);
   const [motivo, setMotivo] = useState("");
   const [confirm, setConfirm] = useState<{ key: string; stats: Estatisticas } | null>(null);
@@ -133,6 +136,7 @@ export function TribunalDrawer({ tribunal, now, onClose, onChanged, notify }: Pr
       if (n !== old) (body as Record<string, number>)[key] = n;
     }
     if ([...tipos].sort().join(",") !== [...tribunal.tipos_aceitos].sort().join(",")) body.tipos_aceitos = tipos;
+    if ([...poolsAceitos].sort().join(",") !== [...(tribunal.pools_aceitos ?? [])].sort().join(",")) body.pools_aceitos = poolsAceitos;
     if (ativo !== tribunal.ativo) body.ativo = ativo;
     return body;
   };
@@ -258,6 +262,22 @@ export function TribunalDrawer({ tribunal, now, onClose, onChanged, notify }: Pr
               ))}
             </div>
             <span className="trib-sub">{t("不选 = 任意类型")}</span>
+          </div>
+          <div className="row-gap-sm">
+            <label className="field-label">{t("接受池")}</label>
+            <div className="trib-badges">
+              {(poolsQuery.data ?? []).map((p) => (
+                <label key={p.nome} className="trib-check">
+                  <input
+                    type="checkbox"
+                    checked={poolsAceitos.includes(p.nome)}
+                    onChange={() => setPoolsAceitos((cur) => (cur.includes(p.nome) ? cur.filter((x) => x !== p.nome) : [...cur, p.nome]))}
+                  />
+                  {p.nome}
+                </label>
+              ))}
+            </div>
+            <span className="trib-sub">{t("不选 = 任意池")}</span>
           </div>
           <div className="row-gap-sm field-span-2">
             <label className="field-label">{t("主机（每行一个）")}</label>

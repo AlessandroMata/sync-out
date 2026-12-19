@@ -19,11 +19,17 @@ type NodePref struct {
 	Priority int
 	Weight   int
 	Tipo     string // override; "" = herda da subscription
+	Pool     string // override; "" = herda da subscription
 }
 
 // SetNodePref stores the preference for a node (defaults are stored as-is).
 func (r *Router) SetNodePref(h node.Hash, p NodePref) {
 	r.prefs.Store(h, p)
+}
+
+// RangeNodePref iterates the stored preferences.
+func (r *Router) RangeNodePref(fn func(node.Hash, NodePref) bool) {
+	r.prefs.Range(fn)
 }
 
 // NodePref returns the node preference, or the defaults when unset.

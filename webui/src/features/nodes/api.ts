@@ -74,6 +74,7 @@ export async function listNodes(filters: NodeListQuery): Promise<PageResponse<No
   appendIfNotEmpty("platform_id", filters.platform_id);
   appendIfNotEmpty("subscription_id", filters.subscription_id);
   appendIfNotEmpty("tag_keyword", filters.tag_keyword);
+  appendIfNotEmpty("pool", filters.pool);
   appendIfNotEmpty("region", filters.region?.toLowerCase());
   appendIfNotEmpty("egress_ip", filters.egress_ip);
   appendIfNotEmpty("probed_since", filters.probed_since);
@@ -108,7 +109,7 @@ export async function probeEgress(hash: string): Promise<EgressProbeResult> {
 
 export async function updateNodeRouting(
   hash: string,
-  patch: { priority?: number; weight?: number; tipo?: string },
+  patch: { priority?: number; weight?: number; tipo?: string; pool?: string },
 ): Promise<NodeSummary> {
   const data = await apiRequest<ApiNodeSummary>(`${basePath}/${hash}`, {
     method: "PATCH",

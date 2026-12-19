@@ -14,6 +14,7 @@ import (
 	"github.com/Resinat/Resin/internal/platform"
 	"github.com/Resinat/Resin/internal/reservas"
 	"github.com/Resinat/Resin/internal/routing"
+	"github.com/Resinat/Resin/internal/state"
 	"github.com/Resinat/Resin/internal/subscription"
 )
 
@@ -46,6 +47,10 @@ func (b *ReservasBackend) Nodes() []reservas.NodeInfo {
 			Priority: pref.Priority,
 			Weight:   pref.Weight,
 			Tipo:     b.cp.Pool.NodeTipo(pref.Tipo, h),
+			Pool:     b.cp.Pool.NodePool(pref.Pool, h),
+		}
+		if b.cp.Engine != nil {
+			ni.Numero = b.cp.Engine.Numero(h.Hex())
 		}
 		if sub := b.cp.Pool.ResolveNodeSubscription(h); sub != nil {
 			ni.Provedor = sub.SourceType()
@@ -57,6 +62,12 @@ func (b *ReservasBackend) Nodes() []reservas.NodeInfo {
 		return true
 	})
 	return out
+}
+
+// PoolExiste implements reservas.PoolChecker.
+func (b *ReservasBackend) PoolExiste(nome string) bool {
+	_, err := b.cp.Engine.GetPool(nome)
+	return err == nil
 }
 
 func (b *ReservasBackend) platformID() (string, error) {
@@ -150,6 +161,12 @@ func (b *ReservasBackend) TrocarIP(hashHex string) (reservas.Troca, error) {
 	newH := node.HashFromRawOptions(newRaw)
 	oldIP, pref := entry.GetEgressIP(), cp.Router.NodePref(h)
 
+	// O número fixo acompanha a saída: transferir antes do novo hash entrar no pool.
+	if cp.Engine != nil {
+		if err := cp.Engine.MoverNumero(h.Hex(), newH.Hex()); err != nil {
+			log.Printf("reservas: mover numero %s -> %s: %v", h.Hex(), newH.Hex(), err)
+		}
+	}
 	sub.WithOpLock(func() {
 		mn := sub.ManagedNodes()
 		mn.Delete(h)
@@ -158,6 +175,11 @@ func (b *ReservasBackend) TrocarIP(hashHex string) (reservas.Troca, error) {
 		cp.Pool.AddNodeFromSub(newH, newRaw, sub.ID)
 	})
 	cp.Router.SetNodePref(newH, pref)
+	if cp.Engine != nil {
+		if err := cp.Engine.UpsertNodeRouting(state.NodeRouting{NodeHash: newH.Hex(), Priority: pref.Priority, Weight: pref.Weight, Tipo: pref.Tipo, Pool: pref.Pool}); err != nil {
+			log.Printf("reservas: persistir pref %s: %v", newH.Hex(), err)
+		}
+	}
 
 	res, err := cp.ProbeMgr.ProbeEgressSync(newH)
 	if err == nil {
@@ -171,6 +193,9 @@ func (b *ReservasBackend) TrocarIP(hashHex string) (reservas.Troca, error) {
 			cp.Pool.RemoveNodeFromSub(newH, sub.ID)
 			cp.Pool.AddNodeFromSub(h, oldRaw, sub.ID)
 		})
+		if cp.Engine != nil {
+			_ = cp.Engine.MoverNumero(newH.Hex(), h.Hex())
+		}
 		return reservas.Troca{}, fmt.Errorf("túnel novo sem egress, revertido: %w", err)
 	}
 	newIP, _ := netip.ParseAddr(res.EgressIP)

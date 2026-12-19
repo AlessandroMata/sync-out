@@ -60,15 +60,29 @@ type EventoResp struct {
 	IPNovo     string `json:"ip_novo"`
 	HashAntigo string `json:"hash_antigo"`
 	HashNovo   string `json:"hash_novo"`
+	Numero     int    `json:"numero"` // 0 = evento sem saída (ou saída removida)
 	Quando     string `json:"quando"`
 }
 
-func eventoResp(e state.Evento) EventoResp {
+// numeros maps node hash -> numero fixo for the nodes currently in the pool.
+func (m *Manager) numeros() map[string]int {
+	out := map[string]int{}
+	for _, n := range m.be.Nodes() {
+		out[n.Hash] = n.Numero
+	}
+	return out
+}
+
+func eventoResp(e state.Evento, numeros map[string]int) EventoResp {
 	tag := e.Saida
 	if i := strings.LastIndex(tag, "/"); i >= 0 {
 		tag = tag[i+1:]
 	}
-	return EventoResp{e.ID, e.Tipo, e.Saida, tag, e.Chave, e.Motivo, e.IPAntigo, e.IPNovo, e.HashAntigo, e.HashNovo,
+	num := numeros[e.HashNovo]
+	if num == 0 {
+		num = numeros[e.HashAntigo]
+	}
+	return EventoResp{e.ID, e.Tipo, e.Saida, tag, e.Chave, e.Motivo, e.IPAntigo, e.IPNovo, e.HashAntigo, e.HashNovo, num,
 		time.Unix(0, e.QuandoNs).UTC().Format(time.RFC3339)}
 }
 
@@ -136,7 +150,7 @@ func (m *Manager) registrar(e state.Evento) {
 	if m.opt.WebhookURL == "" {
 		return
 	}
-	body, _ := json.Marshal(eventoResp(e))
+	body, _ := json.Marshal(eventoResp(e, m.numeros()))
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
@@ -165,8 +179,9 @@ func (m *Manager) Eventos(desde int64, limite int, tipo string) ([]EventoResp, e
 		return nil, erro(500, "interno", err.Error())
 	}
 	out := make([]EventoResp, 0, len(evs))
+	nums := m.numeros()
 	for _, e := range evs {
-		out = append(out, eventoResp(e))
+		out = append(out, eventoResp(e, nums))
 	}
 	return out, nil
 }
@@ -270,7 +285,7 @@ func (m *Manager) verificarParada(chave string) {
 	var cands []NodeInfo
 	eleg := 0
 	for _, n := range m.be.Nodes() {
-		if n.Tipo != tipoVPN || !n.Healthy || !ef.aceita(n.Tipo) || (ef.PrioridadeMax != nil && n.Priority > *ef.PrioridadeMax) {
+		if n.Tipo != tipoVPN || !n.Healthy || !ef.aceita(n.Tipo, n.Pool) || (ef.PrioridadeMax != nil && n.Priority > *ef.PrioridadeMax) {
 			continue
 		}
 		eleg++

@@ -14,6 +14,7 @@ import {
   Server,
   Scale,
   Settings,
+  Layers,
 } from "lucide-react";
 import { NavLink, Outlet, useNavigate } from "react-router-dom";
 import { motion } from "framer-motion";
@@ -36,6 +37,7 @@ const navItems: NavItem[] = [
   { label: "平台管理", path: "/platforms", icon: Server },
   { label: "订阅管理", path: "/subscriptions", icon: Rss },
   { label: "节点池", path: "/nodes", icon: Network },
+  { label: "出口池", path: "/pools", icon: Layers },
   { label: "接入点", path: "/endpoints", icon: Cable },
   { label: "Tailscale 机器", path: "/tailscale", icon: Network },
   { label: "防火墙", path: "/firewall", icon: Shield },

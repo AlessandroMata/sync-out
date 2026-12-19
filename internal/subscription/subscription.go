@@ -129,6 +129,7 @@ type Subscription struct {
 	enabled                bool
 	defaultRoutingDisabled bool
 	tipo                   string
+	pool                   string
 	ephemeral              bool
 	incrementalAliveNodes  bool
 	chainProxy             bool
@@ -452,4 +453,17 @@ func cloneTags(tags []string) []string {
 	cp := make([]string, len(tags))
 	copy(cp, tags)
 	return cp
+}
+
+// Pool returns the default pool name of this subscription's nodes ("" = none).
+func (s *Subscription) Pool() string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.pool
+}
+
+func (s *Subscription) SetPool(v string) {
+	s.mu.Lock()
+	s.pool = v
+	s.mu.Unlock()
 }

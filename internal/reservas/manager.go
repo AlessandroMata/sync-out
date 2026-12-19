@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
 	"math/rand/v2"
 	"net"
@@ -27,6 +28,8 @@ type NodeInfo struct {
 	Priority int
 	Weight   int
 	Tipo     string
+	Pool     string // "" = sem pool
+	Numero   int    // número fixo da saída
 	Provedor string    // source_type da subscription
 	Desde    time.Time // circuito aberto desde (zero = sem dado)
 }
@@ -131,6 +134,7 @@ type Reserva struct {
 	Conta      string `json:"conta"`
 	Saida      string `json:"saida"`
 	SaidaTag   string `json:"saida_tag"`
+	Numero     int    `json:"numero"`
 	IP         string `json:"ip"`
 	ExpiraEm   string `json:"expira_em"`
 	ProxyURL   string `json:"proxy_url"`
@@ -145,6 +149,7 @@ type bkey struct{ node, chave string }
 
 type reserva struct {
 	chave, conta, node, tag, ip, tipo string
+	numero                            int
 	expira                            time.Time
 }
 
@@ -409,7 +414,7 @@ func (m *Manager) proxyURL(conta string) string {
 }
 
 func (m *Manager) resposta(r *reserva, ef Efetivo) *Reserva {
-	return &Reserva{Chave: r.chave, Conta: r.conta, Saida: r.node, SaidaTag: r.tag, IP: r.ip,
+	return &Reserva{Chave: r.chave, Conta: r.conta, Saida: r.node, SaidaTag: r.tag, Numero: r.numero, IP: r.ip,
 		ExpiraEm: r.expira.UTC().Format(time.RFC3339), ProxyURL: m.proxyURL(r.conta), Maquina: m.opt.Maquina,
 		VagasPorIP: ef.Limites.VagasPorIP, IntervaloS: ef.Limites.IntervaloS, Tipo: r.tipo}
 }
@@ -465,7 +470,7 @@ func (m *Manager) reservar(p Pedido) (*Reserva, error) {
 	k := rkey{p.Chave, p.Conta}
 	if cur := m.res[k]; cur != nil {
 		n, ok := byHash[cur.node]
-		if _, blk := m.bloqueado(cur.node, p.Chave, now); ok && n.Healthy && !blk && ef.aceita(n.Tipo) {
+		if _, blk := m.bloqueado(cur.node, p.Chave, now); ok && n.Healthy && !blk && ef.aceita(n.Tipo, n.Pool) {
 			if err := m.be.SetLease(cur.conta, cur.node, cur.ip, exp); err != nil {
 				return nil, erro(500, "interno", err.Error())
 			}
@@ -491,12 +496,16 @@ func (m *Manager) reservar(p Pedido) (*Reserva, error) {
 	occ, soon := m.ocupacao(p.Chave)
 	var livres []NodeInfo
 	var pior *motivo
-	doTipo := 0
+	doTipo, doPool := 0, 0
 	for _, n := range nodes {
-		if !n.Healthy || !ef.aceita(n.Tipo) || (ef.PrioridadeMax != nil && n.Priority > *ef.PrioridadeMax) {
+		if !n.Healthy || !ef.aceitaTipo(n.Tipo) || (ef.PrioridadeMax != nil && n.Priority > *ef.PrioridadeMax) {
 			continue
 		}
 		doTipo++
+		if !ef.aceitaPool(n.Pool) {
+			continue
+		}
+		doPool++
 		if only != "" && n.Hash != only {
 			continue
 		}
@@ -508,6 +517,9 @@ func (m *Manager) reservar(p Pedido) (*Reserva, error) {
 	}
 	if doTipo == 0 && len(ef.TiposAceitos) > 0 {
 		return nil, erro(409, "sem_saida_do_tipo", "nenhuma saída no ar dos tipos aceitos: "+strings.Join(ef.TiposAceitos, ", "))
+	}
+	if doPool == 0 && len(ef.PoolsAceitos) > 0 {
+		return nil, erro(409, "sem_saida_do_pool", "nenhuma saída no ar dos pools aceitos: "+strings.Join(ef.PoolsAceitos, ", "))
 	}
 	if len(livres) == 0 {
 		e := erro(409, "sem_vaga", "")
@@ -521,7 +533,7 @@ func (m *Manager) reservar(p Pedido) (*Reserva, error) {
 	}
 
 	n := escolher(livres, occ)
-	r := &reserva{chave: p.Chave, conta: p.Conta, node: n.Hash, tag: n.Tag, ip: n.IP, tipo: n.Tipo, expira: exp}
+	r := &reserva{chave: p.Chave, conta: p.Conta, node: n.Hash, tag: n.Tag, ip: n.IP, tipo: n.Tipo, numero: n.Numero, expira: exp}
 	if err := m.be.SetLease(r.conta, r.node, r.ip, exp); err != nil {
 		return nil, erro(500, "interno", err.Error())
 	}
@@ -712,7 +724,9 @@ type BlacklistItem struct {
 	IP                string `json:"ip"`
 	Saida             string `json:"saida"`
 	SaidaTag          string `json:"saida_tag"`
+	Numero            int    `json:"numero"`
 	Tipo              string `json:"tipo"`
+	Pool              string `json:"pool"`
 	Chave             string `json:"chave"`
 	Rotulo            string `json:"rotulo"`
 	Motivo            string `json:"motivo"`
@@ -787,7 +801,7 @@ func (m *Manager) Blacklist(chave, motivo, tipo string) BlacklistResp {
 			}
 		}
 		ate := time.Unix(0, b.AteNs)
-		it := BlacklistItem{ID: b.ID, IP: b.IP, Saida: b.NodeHash, SaidaTag: n.Tag, Tipo: n.Tipo, Chave: b.Chave, Rotulo: rotulo,
+		it := BlacklistItem{ID: b.ID, IP: b.IP, Saida: b.NodeHash, SaidaTag: n.Tag, Numero: n.Numero, Tipo: n.Tipo, Pool: n.Pool, Chave: b.Chave, Rotulo: rotulo,
 			Motivo: b.Motivo, Evidencia: b.Evidencia, Origem: b.Origem, Fim: ate.UTC().Format(time.RFC3339),
 			SegundosRestantes: int(ate.Sub(now).Seconds()), Vezes7d: vezes}
 		if b.InicioNs > 0 {
@@ -802,7 +816,7 @@ func (m *Manager) Blacklist(chave, motivo, tipo string) BlacklistResp {
 		}
 		elegiveis, barradas := 0, 0
 		for _, n := range nodes {
-			if !n.Healthy || !ef.aceita(n.Tipo) || (ef.PrioridadeMax != nil && n.Priority > *ef.PrioridadeMax) {
+			if !n.Healthy || !ef.aceita(n.Tipo, n.Pool) || (ef.PrioridadeMax != nil && n.Priority > *ef.PrioridadeMax) {
 				continue
 			}
 			elegiveis++
@@ -833,6 +847,9 @@ func (m *Manager) ConfigYAML() string {
 func (m *Manager) AplicarConfig(src []byte, dryRun bool) (Diff, error) {
 	next, err := ParseConfig(src)
 	if err != nil {
+		return Diff{}, erro(400, "config_invalida", err.Error())
+	}
+	if err := m.poolsExistem(next); err != nil {
 		return Diff{}, erro(400, "config_invalida", err.Error())
 	}
 	m.mu.Lock()
@@ -874,6 +891,7 @@ type StatusBloqueio struct {
 type StatusReserva struct {
 	Conta    string `json:"conta"`
 	SaidaTag string `json:"saida_tag"`
+	Numero   int    `json:"numero"`
 	ExpiraEm string `json:"expira_em"`
 }
 
@@ -886,6 +904,7 @@ type StatusTribunal struct {
 	Limites         Limites  `json:"limites"`
 	PrioridadeMax   *int     `json:"prioridade_max,omitempty"`
 	TiposAceitos    []string `json:"tipos_aceitos"`
+	PoolsAceitos    []string `json:"pools_aceitos"`
 	SaidasElegiveis int      `json:"saidas_elegiveis"`
 	Ocupacao        struct {
 		Ativas int `json:"ativas"`
@@ -910,10 +929,10 @@ func (m *Manager) Status() []StatusTribunal {
 	out := []StatusTribunal{}
 	for _, ef := range m.cfg.Efetivos() {
 		st := StatusTribunal{Ativo: ef.Ativo, Chave: ef.Chave, Rotulo: rotuloDe(ef.Chave, ef.Rotulo), Tecnica: EhTecnica(ef.Chave), Hosts: ef.Hosts, Limites: ef.Limites, PrioridadeMax: ef.PrioridadeMax,
-			TiposAceitos: append([]string{}, ef.TiposAceitos...),
+			TiposAceitos: append([]string{}, ef.TiposAceitos...), PoolsAceitos: append([]string{}, ef.PoolsAceitos...),
 			UsoDiario:    []StatusUso{}, Bloqueios: []StatusBloqueio{}, Reservas: []StatusReserva{}}
 		for _, n := range nodes {
-			if _, blk := m.bloqueado(n.Hash, ef.Chave, now); n.Healthy && ef.aceita(n.Tipo) && !blk {
+			if _, blk := m.bloqueado(n.Hash, ef.Chave, now); n.Healthy && ef.aceita(n.Tipo, n.Pool) && !blk {
 				st.SaidasElegiveis++
 			}
 			if n.Healthy && (ef.PrioridadeMax == nil || n.Priority <= *ef.PrioridadeMax) {
@@ -923,7 +942,7 @@ func (m *Manager) Status() []StatusTribunal {
 		for _, r := range m.res {
 			if r.chave == ef.Chave {
 				st.Ocupacao.Ativas++
-				st.Reservas = append(st.Reservas, StatusReserva{r.conta, r.tag, r.expira.UTC().Format(time.RFC3339)})
+				st.Reservas = append(st.Reservas, StatusReserva{r.conta, r.tag, r.numero, r.expira.UTC().Format(time.RFC3339)})
 			}
 		}
 		for k, c := range m.uso {
@@ -968,7 +987,9 @@ type SaidaBloqueio struct {
 type Saida struct {
 	Saida          string          `json:"saida"` // "<subscription>/<tag>" (id estável)
 	Hash           string          `json:"hash"`
+	Numero         int             `json:"numero"`
 	Tipo           string          `json:"tipo"`
+	Pool           string          `json:"pool"`
 	Provedor       string          `json:"provedor"`
 	Maquina        string          `json:"maquina"`
 	IP             string          `json:"ip"`
@@ -1000,7 +1021,7 @@ func (m *Manager) Saidas() []Saida {
 			bl = []SaidaBloqueio{}
 		}
 		sort.Slice(bl, func(i, j int) bool { return bl[i].Chave < bl[j].Chave })
-		s := Saida{Saida: n.Tag, Hash: n.Hash, Tipo: n.Tipo, Provedor: n.Provedor, Maquina: m.opt.Maquina, IP: n.IP,
+		s := Saida{Saida: n.Tag, Hash: n.Hash, Numero: n.Numero, Tipo: n.Tipo, Pool: n.Pool, Provedor: n.Provedor, Maquina: m.opt.Maquina, IP: n.IP,
 			Estado: "no_ar", ReservasAtivas: ativas[n.Hash], Bloqueios: bl}
 		switch {
 		case !n.Healthy:
@@ -1012,4 +1033,23 @@ func (m *Manager) Saidas() []Saida {
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Saida < out[j].Saida })
 	return out
+}
+
+// PoolChecker is optionally implemented by a Backend to validate pool names.
+type PoolChecker interface{ PoolExiste(nome string) bool }
+
+// poolsExistem rejects pools_aceitos entries that are not registered pools.
+func (m *Manager) poolsExistem(c Config) error {
+	pc, ok := m.be.(PoolChecker)
+	if !ok {
+		return nil
+	}
+	for i, t := range c.Tribunais {
+		for _, p := range t.PoolsAceitos {
+			if !pc.PoolExiste(p) {
+				return fmt.Errorf("tribunais[%d].pools_aceitos: pool %q não existe", i, p)
+			}
+		}
+	}
+	return nil
 }

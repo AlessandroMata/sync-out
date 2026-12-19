@@ -130,6 +130,14 @@ func NewServerWithAddress(
 		authed.Handle("POST /api/v1/nodes/actions/reconnect-all", HandleReconnectAll(cp))
 		authed.Handle("POST /api/v1/saidas/{saida}/actions/trocar-ip", HandleTrocarIP(cp))
 
+		// Pools (named egress groups).
+		authed.Handle("GET /api/v1/pools", HandleListPools(cp))
+		authed.Handle("POST /api/v1/pools", HandleCreatePool(cp))
+		authed.Handle("PATCH /api/v1/pools/{nome}", HandleUpdatePool(cp))
+		authed.Handle("DELETE /api/v1/pools/{nome}", HandleDeletePool(cp))
+		authed.Handle("POST /api/v1/pools/{nome}/nodes", HandlePoolNodes(cp, false))
+		authed.Handle("DELETE /api/v1/pools/{nome}/nodes", HandlePoolNodes(cp, true))
+
 		// Tailscale machines (residential egress).
 		authed.Handle("GET /api/v1/tailscale/maquinas", HandleListTailscaleMachines(cp))
 		authed.Handle("PUT /api/v1/tailscale/maquinas/{nome}", HandlePutTailscaleMachine(cp))

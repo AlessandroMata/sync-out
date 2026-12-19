@@ -930,6 +930,13 @@ func TestNordPrivateKey_NotPersistedAndMigrationClears(t *testing.T) {
 	if err := repo.UpsertSubscription(sub); err != nil { // upsert must not touch the column
 		t.Fatal(err)
 	}
+	down21, err := migrationsFS.ReadFile("migrations/state/000021_pools_numero.down.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repo.db.Exec(string(down21)); err != nil { // 21 não é re-executável: desfaz antes de rebobinar
+		t.Fatal(err)
+	}
 	if _, err := repo.db.Exec(`UPDATE schema_migrations SET version = 17`); err != nil {
 		t.Fatal(err)
 	}

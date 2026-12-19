@@ -610,6 +610,8 @@ type NodeSummary struct {
 	Priority                         int       `json:"priority"`
 	Weight                           int       `json:"weight"`
 	Tipo                             string    `json:"tipo"`
+	Numero                           int       `json:"numero"`
+	Pool                             string    `json:"pool"`
 }
 
 // IsHealthyAndEnabled follows the node-summary health rule used by API/UI
@@ -637,16 +639,21 @@ func (s *ControlPlaneService) nodeEntryToSummary(h node.Hash, entry *node.NodeEn
 	}
 	ns.ActiveConnections, ns.RxBytesPerSec, ns.TxBytesPerSec = nodestats.Snapshot(h)
 	ns.Priority, ns.Weight = routing.DefaultPriority, routing.DefaultWeight
-	override := ""
+	override, poolOverride := "", ""
 	if s.Router != nil {
 		pref := s.Router.NodePref(h)
-		ns.Priority, ns.Weight, override = pref.Priority, pref.Weight, pref.Tipo
+		ns.Priority, ns.Weight, override, poolOverride = pref.Priority, pref.Weight, pref.Tipo, pref.Pool
+	}
+	if s.Engine != nil {
+		ns.Numero = s.Engine.Numero(h.Hex())
 	}
 	ns.Tipo = model.TipoDatacenter
 	if s.Pool != nil {
 		ns.Tipo = s.Pool.NodeTipo(override, h)
+		ns.Pool = s.Pool.NodePool(poolOverride, h)
 	} else if override != "" {
 		ns.Tipo = override
+		ns.Pool = poolOverride
 	}
 
 	if s != nil && s.Pool != nil {

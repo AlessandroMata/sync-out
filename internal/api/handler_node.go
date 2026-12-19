@@ -44,6 +44,10 @@ func compareNodeSummaries(sortBy string, a, b service.NodeSummary) int {
 		order = strings.Compare(a.Region, b.Region)
 	case "priority":
 		order = cmp.Compare(a.Priority, b.Priority)
+	case "numero":
+		order = cmp.Compare(a.Numero, b.Numero)
+	case "pool":
+		order = strings.Compare(a.Pool, b.Pool)
 	default:
 		order = strings.Compare(nodeTagSortKey(a), nodeTagSortKey(b))
 	}
@@ -121,6 +125,10 @@ func HandleListNodes(cp *service.ControlPlaneService) http.HandlerFunc {
 			filters.TagKeyword = &v
 		}
 
+		if v := q.Get("pool"); v != "" {
+			filters.Pool = &v
+		}
+
 		circuitOpen, ok := parseBoolQueryOrWriteInvalid(w, r, "circuit_open")
 		if !ok {
 			return
@@ -154,7 +162,7 @@ func HandleListNodes(cp *service.ControlPlaneService) http.HandlerFunc {
 			return
 		}
 
-		sorting, ok := parseSortingOrWriteInvalid(w, r, []string{"tag", "created_at", "failure_count", "region", "priority"}, "tag", "asc")
+		sorting, ok := parseSortingOrWriteInvalid(w, r, []string{"tag", "created_at", "failure_count", "region", "priority", "numero", "pool"}, "tag", "asc")
 		if !ok {
 			return
 		}

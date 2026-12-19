@@ -7,6 +7,7 @@ import { TailscalePage } from "../features/tailscale/TailscalePage";
 import { EventosPage } from "../features/eventos/EventosPage";
 import { BlacklistPage } from "../features/blacklist/BlacklistPage";
 import { FirewallPage } from "../features/firewall/FirewallPage";
+import { PoolsPage } from "../features/pools/PoolsPage";
 import { TribunaisPage } from "../features/tribunais/TribunaisPage";
 import { GeoIPPage } from "../features/geoip/GeoIPPage";
 import { NodesPage } from "../features/nodes/NodesPage";
@@ -44,6 +45,7 @@ export function AppRoutes() {
         <Route path="/endpoints" element={<EndpointsPage />} />
         <Route path="/tailscale" element={<TailscalePage />} />
         <Route path="/firewall" element={<FirewallPage />} />
+        <Route path="/pools" element={<PoolsPage />} />
         <Route path="/tribunais" element={<TribunaisPage />} />
         <Route path="/eventos" element={<EventosPage />} />
         <Route path="/blacklist" element={<BlacklistPage />} />

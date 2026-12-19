@@ -25,6 +25,7 @@ export type Tribunal = {
   limites: Limites;
   prioridade_max?: number;
   tipos_aceitos: string[];
+  pools_aceitos: string[];
   saidas_elegiveis: number;
   ocupacao: { ativas: number; total: number };
   uso_diario: { saida: string; saida_tag: string; ip: string; usos: number }[];
@@ -41,6 +42,7 @@ export type PatchTribunal = {
   descanso_minutos?: number;
   intervalo_s?: number;
   tipos_aceitos?: string[];
+  pools_aceitos?: string[];
   ativo?: boolean;
   motivo: string;
 };
@@ -109,6 +111,7 @@ export async function listTribunais(): Promise<Tribunal[]> {
     ...t,
     hosts: t.hosts ?? [],
     tipos_aceitos: t.tipos_aceitos ?? [],
+    pools_aceitos: t.pools_aceitos ?? [],
     bloqueios: t.bloqueios ?? [],
   }));
 }

@@ -42,6 +42,7 @@ type Tribunal struct {
 	IntervaloS      *int     `yaml:"intervalo_s,omitempty" json:"intervalo_s,omitempty"`
 	Saidas          *Saidas  `yaml:"saidas,omitempty" json:"saidas,omitempty"`
 	TiposAceitos    []string `yaml:"tipos_aceitos,omitempty" json:"tipos_aceitos"`
+	PoolsAceitos    []string `yaml:"pools_aceitos,omitempty" json:"pools_aceitos"`
 	Ativo           *bool    `yaml:"ativo,omitempty" json:"ativo,omitempty"`
 }
 
@@ -62,6 +63,7 @@ type Efetivo struct {
 	Limites       Limites
 	PrioridadeMax *int
 	TiposAceitos  []string // vazio = qualquer tipo
+	PoolsAceitos  []string // vazio = qualquer pool (inclusive sem pool)
 }
 
 // DefaultLimites are the built-in "padrao" values.
@@ -69,6 +71,7 @@ var DefaultLimites = Limites{VagasPorIP: 1, TetoDiarioPorIP: 500, DescansoMinuto
 
 var (
 	reChave = regexp.MustCompile(`^\d\.\d\d:[A-Z0-9_]+$`)
+	rePoolNome = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,31}$`)
 	reHost  = regexp.MustCompile(`^(\*\.)?[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$`)
 )
 
@@ -125,6 +128,11 @@ func (c Config) validate() error {
 				return fmt.Errorf("%stipos_aceitos: %q inválido (use vpn, datacenter, residencial ou isp)", p, ta)
 			}
 		}
+		for _, pa := range t.PoolsAceitos {
+			if !rePoolNome.MatchString(pa) {
+				return fmt.Errorf("%spools_aceitos: %q inválido (use [a-z0-9_-], até 32 caracteres)", p, pa)
+			}
+		}
 		if err := checkLimites(p, c.efetivo(t).Limites); err != nil {
 			return err
 		}
@@ -146,17 +154,25 @@ func (c Config) efetivo(t Tribunal) Efetivo {
 	if t.IntervaloS != nil {
 		l.IntervaloS = *t.IntervaloS
 	}
-	e := Efetivo{Ativo: t.Ativo == nil || *t.Ativo, Chave: t.Chave, Rotulo: t.Rotulo, Hosts: t.Hosts, Limites: l, TiposAceitos: t.TiposAceitos}
+	e := Efetivo{Ativo: t.Ativo == nil || *t.Ativo, Chave: t.Chave, Rotulo: t.Rotulo, Hosts: t.Hosts, Limites: l, TiposAceitos: t.TiposAceitos, PoolsAceitos: t.PoolsAceitos}
 	if t.Saidas != nil {
 		e.PrioridadeMax = t.Saidas.PrioridadeMax
 	}
 	return e
 }
 
-// aceita reports whether a node of type t may serve this tribunal.
-func (e Efetivo) aceita(t string) bool {
+// aceitaTipo reports whether a node of type t may serve this tribunal.
+func (e Efetivo) aceitaTipo(t string) bool {
 	return len(e.TiposAceitos) == 0 || slices.Contains(e.TiposAceitos, t)
 }
+
+// aceitaPool reports whether a node of pool p ("" = sem pool) may serve this tribunal.
+func (e Efetivo) aceitaPool(p string) bool {
+	return len(e.PoolsAceitos) == 0 || slices.Contains(e.PoolsAceitos, p)
+}
+
+// aceita reports whether a node of type t and pool p may serve this tribunal.
+func (e Efetivo) aceita(t, p string) bool { return e.aceitaTipo(t) && e.aceitaPool(p) }
 
 // Efetivos returns all tribunais with resolved limits, in document order.
 func (c Config) Efetivos() []Efetivo {

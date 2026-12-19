@@ -294,6 +294,7 @@ func newTopologyRuntime(
 	})
 
 	pool.SetOnNodeAdded(func(hash node.Hash) {
+		engine.Numero(hash.Hex()) // número fixo por ordem de criação
 		engine.MarkNodeStatic(hash.Hex())
 		outboundMgr.EnsureNodeOutbound(hash)
 		// No NotifyNodeDirty here — AddNodeFromSub already notifies all platforms.
@@ -379,6 +380,7 @@ func bootstrapTopology(
 		sub.SetIncrementalAliveNodes(ms.IncrementalAliveNodes)
 		sub.SetDefaultRoutingDisabled(ms.DefaultRoutingDisabled)
 		sub.SetTipo(ms.Tipo)
+		sub.SetPool(ms.Pool)
 		sub.SetChainConfig(ms.ChainProxy, ms.ChainRelay)
 		sub.SetEphemeralNodeEvictDelayNs(ms.EphemeralNodeEvictDelayNs)
 		sub.CreatedAtNs = ms.CreatedAtNs

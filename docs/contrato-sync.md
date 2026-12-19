@@ -446,3 +446,41 @@ O webhook recebe o mesmo objeto de cada item. Tabela `eventos` (migração 00001
 Fixação de ponte, não é tribunal: o painel a mostra como "fixação de ponte" (`rotulo`; `tecnica: true` em `GET /tribunais`
 e nas estatísticas), ela fica fora de `resumo.tribunais`, `resumo.ips_barrados` e `resumo.chaves_sem_saida` da blacklist
 e **nunca** dispara a rotação automática nem `tribunal_parado`.
+
+## Número fixo por saída e pools
+
+### Número (`numero`)
+
+Cada saída (node) recebe um inteiro estável: 1, 2, 3… na ordem de criação. Nunca é reutilizado, sobrevive a restart e reconexão e **acompanha a saída na troca de IP da NordVPN** (o hash muda, o número não). Aparece como `numero` em `GET /saidas`, `GET /blacklist` (itens), `GET /eventos`, nas reservas (`POST /reservas`, `reservas[]` de `GET /tribunais`) e em `GET /api/v1/nodes`. Em eventos sem saída (ex.: `tribunal_parado`) ou de saída removida, `numero` é `0`.
+
+No painel: coluna `#` (ordenável, `sort_by=numero`); a busca por palavra-chave aceita `12` ou `#12`.
+
+### Pools
+
+Grupo nomeado de saídas. Uma saída pertence a 0 ou 1 pool. O pool efetivo é o do node (`PATCH /nodes/{hash} {"pool": "<nome>"}`) ou, sem override, o default da subscription (`pool` em POST/PATCH `/subscriptions`) — mesma regra do `tipo`. `""` remove o override.
+
+Admin, base `/api/v1`:
+
+| Método | Rota | Corpo | Resposta |
+|---|---|---|---|
+| GET | `/pools` | – | `{items:[{id,nome,descricao,cor,nodes,no_ar,caiu}]}` |
+| POST | `/pools` | `{nome,descricao,cor}` (`nome`: `[a-z0-9_-]{1,32}`, `cor`: `#RRGGBB`) | 201; 409 se já existe |
+| PATCH | `/pools/{nome}` | `{descricao?,cor?}` (o nome é imutável) | 200 |
+| DELETE | `/pools/{nome}[?forcar=1]` | – | 204; **409** se há nodes, a menos que `forcar=1` (desassocia nodes e defaults de subscription) |
+| POST | `/pools/{nome}/nodes` | `{hashes:[...]}` | `{alterados:n}` |
+| DELETE | `/pools/{nome}/nodes` | `{hashes:[...]}` | `{alterados:n}` (só remove nodes com override para este pool) |
+
+`GET /saidas` e `GET /tribunais`/`GET /blacklist` expõem `pool` (saída) e `pools_aceitos` (tribunal).
+
+### Uso por tribunal (`pools_aceitos`)
+
+```yaml
+tribunais:
+  - {chave: "8.05:PJE", rotulo: "TJBA-PJe", pools_aceitos: [domestico]}
+```
+
+- Ausente/vazio = qualquer pool, inclusive saída sem pool. Combina em AND com `tipos_aceitos` e `saidas.prioridade_max`.
+- Pool inexistente no `PUT /tribunais/config` (também `dry_run`) ou no `PATCH` => 400 `config_invalida`.
+- `POST /reservas` filtra por pool além de tipo. Sem saída no ar dos pools aceitos => **409 `sem_saida_do_pool`** (`sem_saida_do_tipo` tem precedência quando nenhuma saída tem o tipo). Pool cheio => `sem_vaga` como antes.
+- `saidas_elegiveis` (`GET /tribunais`) e `chaves_sem_saida` (`GET /blacklist`) consideram o pool.
+- Exemplo: pool `domestico` com as casas residenciais + tribunal com `pools_aceitos: [domestico]`.

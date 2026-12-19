@@ -2,6 +2,7 @@ package service
 
 import (
 	"encoding/json"
+	"strconv"
 	"strings"
 	"time"
 
@@ -27,6 +28,7 @@ type NodeFilters struct {
 	EgressIP       *string
 	ProbedSince    *time.Time
 	TagKeyword     *string
+	Pool           *string // nome do pool efetivo
 }
 
 // ListNodes returns nodes from the pool with optional filters.
@@ -141,8 +143,15 @@ func (s *ControlPlaneService) nodeEntryMatchesFilters(
 	if filters.TagKeyword != nil {
 		keyword := strings.ToLower(strings.TrimSpace(*filters.TagKeyword))
 		if keyword != "" {
+			// Busca por número fixo ("12" ou "#12").
 			matched := false
+			if n, err := strconv.Atoi(strings.TrimPrefix(keyword, "#")); err == nil && s.Engine != nil {
+				matched = s.Engine.Numero(entry.Hash.Hex()) == n
+			}
 			for _, subID := range entry.SubscriptionIDs() {
+				if matched {
+					break
+				}
 				sub := s.SubMgr.Lookup(subID)
 				if sub == nil {
 					continue
@@ -166,6 +175,16 @@ func (s *ControlPlaneService) nodeEntryMatchesFilters(
 			if !matched {
 				return false
 			}
+		}
+	}
+
+	if filters.Pool != nil {
+		override := ""
+		if s.Router != nil {
+			override = s.Router.NodePref(entry.Hash).Pool
+		}
+		if s.Pool.NodePool(override, entry.Hash) != *filters.Pool {
+			return false
 		}
 	}
 
@@ -306,7 +325,7 @@ func (s *ControlPlaneService) UpdateNode(hashStr string, patchJSON json.RawMessa
 	if perr != nil {
 		return nil, perr
 	}
-	if verr := patch.validateFields(map[string]bool{"priority": true, "weight": true, "tipo": true}, func(f string) string { return "unknown field: " + f }); verr != nil {
+	if verr := patch.validateFields(map[string]bool{"priority": true, "weight": true, "tipo": true, "pool": true}, func(f string) string { return "unknown field: " + f }); verr != nil {
 		return nil, verr
 	}
 	pref := s.Router.NodePref(h)
@@ -334,7 +353,15 @@ func (s *ControlPlaneService) UpdateNode(hashStr string, patchJSON json.RawMessa
 		}
 		pref.Tipo = v
 	}
-	if err := s.Engine.UpsertNodeRouting(state.NodeRouting{NodeHash: h.Hex(), Priority: pref.Priority, Weight: pref.Weight, Tipo: pref.Tipo}); err != nil {
+	if v, ok, e := patch.optionalString("pool"); e != nil {
+		return nil, e
+	} else if ok {
+		if err := s.validarPool(v); err != nil {
+			return nil, err
+		}
+		pref.Pool = v
+	}
+	if err := s.Engine.UpsertNodeRouting(state.NodeRouting{NodeHash: h.Hex(), Priority: pref.Priority, Weight: pref.Weight, Tipo: pref.Tipo, Pool: pref.Pool}); err != nil {
 		return nil, internal("persist node routing", err)
 	}
 	s.Router.SetNodePref(h, pref)
