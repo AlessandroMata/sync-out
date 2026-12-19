@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Card } from "../../components/ui/Card";
 import { Select } from "../../components/ui/Select";
 import { useI18n } from "../../i18n";
+import { NomeTribunal } from "../tribunais/nome";
 import { listEventos } from "./api";
 
 const TIPOS = ["rotacao_iniciada", "rotacao_concluida", "rotacao_falhou", "tribunal_parado"];
@@ -64,7 +65,17 @@ export function EventosPage() {
                   <td>{new Date(e.quando).toLocaleString()}</td>
                   <td>{e.tipo}</td>
                   <td>{e.saida || "-"}</td>
-                  <td>{e.chave || "-"}</td>
+                  <td>
+                    {e.tribunais?.length
+                      ? e.chave.split(",").map((c, i) => (
+                          <div key={c}>
+                            <NomeTribunal chave={c} tribunal={e.tribunais?.[i]} />
+                          </div>
+                        ))
+                      : e.chave
+                        ? <NomeTribunal chave={e.chave} tribunal={e.tribunal} />
+                        : "-"}
+                  </td>
                   <td>{e.motivo || "-"}</td>
                   <td>{e.ip_antigo || "-"}</td>
                   <td>{e.ip_novo || "-"}</td>

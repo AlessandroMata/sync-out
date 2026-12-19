@@ -10,6 +10,7 @@ import { ToastContainer } from "../../components/ui/Toast";
 import { useToast } from "../../hooks/useToast";
 import { useI18n } from "../../i18n";
 import { formatApiErrorMessage } from "../../lib/error-message";
+import { NomeTribunal, tribunalLabel } from "../tribunais/nome";
 import { type BlacklistItem, getBlacklist, liberarBloqueio } from "./api";
 
 const REFETCH_MS = 15_000;
@@ -58,7 +59,7 @@ export function BlacklistPage() {
 
   const chaves = useMemo(() => {
     const labels = new Map<string, string>();
-    items.forEach((item) => labels.set(item.chave, item.rotulo));
+    items.forEach((item) => labels.set(item.chave, tribunalLabel(item.chave, item.tribunal)));
     return [...labels.entries()].sort((a, b) => a[0].localeCompare(b[0]));
   }, [items]);
   const motivos = useMemo(() => uniqueSorted(items.map((item) => item.motivo)), [items]);
@@ -216,7 +217,9 @@ export function BlacklistPage() {
                       <td title={item.saida}>{item.saida_tag || item.saida}</td>
                       <td>{item.tipo || "-"}</td>
                       <td>
-                        <div>{item.chave}</div>
+                        <div>
+                          <NomeTribunal chave={item.chave} tribunal={item.tribunal} />
+                        </div>
                         <div className="muted">{item.rotulo}</div>
                         {danger ? (
                           <Badge variant="danger" title={t("该法院所有可用出口均被封禁")}>

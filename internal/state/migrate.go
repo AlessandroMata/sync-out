@@ -42,7 +42,8 @@ const (
 	stateVersionPoolsNumero                      = 21
 	stateVersionReservas                         = 22
 	stateVersionProvedor                         = 23
-	stateLatestVersion                           = stateVersionProvedor
+	stateVersionCentralTribunais                 = 24
+	stateLatestVersion                           = stateVersionCentralTribunais
 	stateLegacyBaselineVersion                   = stateVersionAddFixedAccountHeader
 
 	stateBaseSchemaMigration = stateMigrationsPath + "/000001_state_base.up.sql"

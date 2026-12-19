@@ -954,6 +954,20 @@ Note: Once enabled, requests without authentication information are rejected ins
   "确认解除": "Confirm release",
   "解除原因必填": "Release reason is required",
   "封禁已解除": "Block released",
+  "中央": "Central",
+  "中央版本": "Central version",
+  "最后读取": "Last read",
+  "中央读取失败": "Central read failed",
+  "仅显示有差异的": "Only divergent",
+  "与中央有差异": "Differs from central",
+  "应用中央配置": "Apply from central",
+  "仅在中央": "Only in central",
+  "从中央导入": "Import from central",
+  "可信度": "Confidence",
+  "更新者": "Updated by",
+  "保持当前值": "keeps current",
+  "已应用中央配置": "Central config applied",
+  "中央配置": "Central config",
 };
 
 export function translateDocumentTitle(locale: AppLocale): string {

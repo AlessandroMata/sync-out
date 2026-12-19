@@ -1,4 +1,5 @@
 import { apiRequest } from "../../lib/api-client";
+import type { TribunalNome } from "../tribunais/api";
 
 export type BlacklistItem = {
   id: number;
@@ -7,6 +8,7 @@ export type BlacklistItem = {
   saida_tag: string;
   tipo: string;
   chave: string;
+  tribunal?: TribunalNome;
   rotulo: string;
   motivo: string;
   evidencia: string;

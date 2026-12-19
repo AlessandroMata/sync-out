@@ -8,7 +8,8 @@ import { Input } from "../../components/ui/Input";
 import { ToastContainer } from "../../components/ui/Toast";
 import { useToast } from "../../hooks/useToast";
 import { useI18n } from "../../i18n";
-import { type ConfigDiff, getConfigYaml, listTribunais, putConfigYaml, tribunaisErrorMessage } from "./api";
+import { type ConfigDiff, type Divergencia, aplicarCentral, getCentral, getConfigYaml, listTribunais, putConfigYaml, tribunaisErrorMessage } from "./api";
+import { NomeTribunal, foldText, tribunalLabel, tribunalSearchText } from "./nome";
 import { formatCountdown, useNow } from "./countdown";
 import { NovoTribunalWizard } from "./NovoTribunalWizard";
 import { TribunalDrawer } from "./TribunalDrawer";
@@ -126,19 +127,41 @@ export function TribunaisPage() {
   const [selected, setSelected] = useState<string | null>(null);
   const [wizard, setWizard] = useState(false);
   const [importing, setImporting] = useState(false);
+  const [onlyDiverg, setOnlyDiverg] = useState(false);
+  const [importMotivo, setImportMotivo] = useState("");
 
   const query = useQuery({ queryKey: ["tribunais"], queryFn: listTribunais, refetchInterval: 5000 });
-  const refresh = () => queryClient.invalidateQueries({ queryKey: ["tribunais"] });
+  const central = useQuery({ queryKey: ["tribunais-central"], queryFn: getCentral, refetchInterval: 30_000, retry: false });
+  const refresh = () => {
+    void queryClient.invalidateQueries({ queryKey: ["tribunais-central"] });
+    return queryClient.invalidateQueries({ queryKey: ["tribunais"] });
+  };
+  const divergencias = useMemo(() => {
+    const map = new Map<string, Divergencia[]>();
+    (central.data?.divergencias ?? []).forEach((d) => map.set(d.chave, [...(map.get(d.chave) ?? []), d]));
+    return map;
+  }, [central.data]);
+  const importar = useMutation({
+    mutationFn: (chave: string) => aplicarCentral(chave, importMotivo.trim()),
+    onSuccess: () => {
+      showToast("success", t("已应用中央配置"));
+      void refresh();
+    },
+    onError: (e) => showToast("error", tribunaisErrorMessage(e)),
+  });
 
   const items = useMemo(() => {
-    const term = search.trim().toLowerCase();
+    const term = foldText(search.trim());
     return (query.data ?? []).filter((item) => {
+      if (onlyDiverg && !divergencias.has(item.chave)) {
+        return false;
+      }
       if (onlyProblems && !(item.ativo && (item.saidas_elegiveis === 0 || item.bloqueios.length > 0))) {
         return false;
       }
-      return !term || `${item.chave} ${item.rotulo} ${item.hosts.join(" ")}`.toLowerCase().includes(term);
+      return !term || `${tribunalSearchText(item.chave, item.tribunal)} ${foldText(`${item.rotulo} ${item.hosts.join(" ")}`)}`.includes(term);
     });
-  }, [query.data, search, onlyProblems]);
+  }, [query.data, search, onlyProblems, onlyDiverg, divergencias]);
 
   const exportYaml = async () => {
     try {
@@ -163,12 +186,31 @@ export function TribunaisPage() {
             <Scale size={20} /> {t("法院")}
           </h2>
           <p className="module-description">{t("各法院键的限制、可用出口、占用与封锁。")}</p>
+          {central.data ? (
+            <div className="trib-badges">
+              <Badge variant={central.data.ultimo_erro ? "warning" : "info"}>
+                {t("中央版本")} {central.data.versao || "-"}
+              </Badge>
+              <span className="trib-sub">
+                {t("最后读取")}: {central.data.recebido_em ? new Date(central.data.recebido_em).toLocaleString() : "-"}
+              </span>
+              {central.data.ultimo_erro ? (
+                <Badge variant="danger" title={central.data.ultimo_erro}>
+                  {t("中央读取失败")}: {central.data.ultimo_erro}
+                </Badge>
+              ) : null}
+            </div>
+          ) : null}
         </div>
         <div className="trib-toolbar">
           <Input placeholder={t("搜索键、名称或主机")} value={search} onChange={(event) => setSearch(event.target.value)} />
           <label className="trib-check">
             <input type="checkbox" checked={onlyProblems} onChange={(event) => setOnlyProblems(event.target.checked)} />
             {t("仅显示有问题的")}
+          </label>
+          <label className="trib-check">
+            <input type="checkbox" checked={onlyDiverg} onChange={(event) => setOnlyDiverg(event.target.checked)} />
+            {t("仅显示有差异的")}
           </label>
           <Button variant="secondary" size="sm" onClick={() => setImporting(true)}>
             <Upload size={16} />
@@ -214,8 +256,18 @@ export function TribunaisPage() {
                 return (
                   <tr key={item.chave} className="trib-row" onClick={() => setSelected(item.chave)}>
                     <td>
-                      <strong>{item.rotulo || item.chave}</strong>
+                      <strong title={item.rotulo}>
+                        {tribunalLabel(item.chave, item.tribunal) === item.chave ? item.rotulo || item.chave : tribunalLabel(item.chave, item.tribunal)}
+                      </strong>
                       {!item.ativo ? <Badge variant="muted"> {t("已停用")}</Badge> : null}
+                      {divergencias.has(item.chave) ? (
+                        <span
+                          className="trib-diverge-icon"
+                          title={`${t("与中央有差异")}: ${(divergencias.get(item.chave) ?? []).map((d) => d.campo).join(", ")}`}
+                        >
+                          <AlertTriangle size={14} />
+                        </span>
+                      ) : null}
                       <div className="trib-sub">{item.chave}</div>
                     </td>
                     <td>
@@ -257,10 +309,34 @@ export function TribunaisPage() {
         </div>
       </Card>
 
+      {central.data && central.data.so_no_central.length > 0 ? (
+        <Card className="platform-cards-container">
+          <h4>{t("仅在中央")}</h4>
+          <Input placeholder={t("原因（必填）")} value={importMotivo} onChange={(event) => setImportMotivo(event.target.value)} />
+          <ul>
+            {central.data.so_no_central.map((chave) => (
+              <li key={chave} style={{ margin: "6px 0" }}>
+                <NomeTribunal chave={chave} tribunal={central.data.tribunais.find((c) => c.chave === chave)?.tribunal} />{" "}
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  disabled={importar.isPending}
+                  onClick={() => (importMotivo.trim() ? importar.mutate(chave) : showToast("error", t("必须填写原因")))}
+                >
+                  {t("从中央导入")}
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      ) : null}
+
       {selectedItem ? (
         <TribunalDrawer
           key={selectedItem.chave}
           tribunal={selectedItem}
+          central={central.data?.tribunais.find((c) => c.chave === selectedItem.chave)}
+          divergencias={divergencias.get(selectedItem.chave) ?? []}
           now={now}
           onClose={() => setSelected(null)}
           onChanged={refresh}

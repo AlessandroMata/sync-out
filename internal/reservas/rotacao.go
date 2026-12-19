@@ -30,6 +30,7 @@ const (
 const (
 	defaultRotacaoPorNodeMin = 30
 	defaultRotacaoPorHora    = 3
+	defaultMinTribunais      = 3
 )
 
 // Troca is what the backend reports after swapping a NordVPN node's server.
@@ -50,18 +51,20 @@ type TrocaResp struct {
 
 // EventoResp is an event as exposed by GET /eventos and the webhook.
 type EventoResp struct {
-	ID         int64  `json:"id"`
-	Tipo       string `json:"tipo"`
-	Saida      string `json:"saida"` // "<lista>/<tag>"
-	SaidaTag   string `json:"saida_tag"`
-	Chave      string `json:"chave"`
-	Motivo     string `json:"motivo"`
-	IPAntigo   string `json:"ip_antigo"`
-	IPNovo     string `json:"ip_novo"`
-	HashAntigo string `json:"hash_antigo"`
-	HashNovo   string `json:"hash_novo"`
-	Numero     int    `json:"numero"` // 0 = evento sem saída (ou saída removida)
-	Quando     string `json:"quando"`
+	ID         int64          `json:"id"`
+	Tipo       string         `json:"tipo"`
+	Saida      string         `json:"saida"` // "<lista>/<tag>"
+	SaidaTag   string         `json:"saida_tag"`
+	Chave      string         `json:"chave"` // várias chaves separadas por vírgula em bloqueios_em_n_tribunais
+	Tribunal   TribunalNome   `json:"tribunal"`
+	Tribunais  []TribunalNome `json:"tribunais,omitempty"` // só quando Chave tem várias
+	Motivo     string         `json:"motivo"`
+	IPAntigo   string         `json:"ip_antigo"`
+	IPNovo     string         `json:"ip_novo"`
+	HashAntigo string         `json:"hash_antigo"`
+	HashNovo   string         `json:"hash_novo"`
+	Numero     int            `json:"numero"` // 0 = evento sem saída (ou saída removida)
+	Quando     string         `json:"quando"`
 }
 
 // numeros maps node hash -> numero fixo for the nodes currently in the pool.
@@ -82,8 +85,16 @@ func eventoResp(e state.Evento, numeros map[string]int) EventoResp {
 	if num == 0 {
 		num = numeros[e.HashAntigo]
 	}
-	return EventoResp{e.ID, e.Tipo, e.Saida, tag, e.Chave, e.Motivo, e.IPAntigo, e.IPNovo, e.HashAntigo, e.HashNovo, num,
-		time.Unix(0, e.QuandoNs).UTC().Format(time.RFC3339)}
+	r := EventoResp{ID: e.ID, Tipo: e.Tipo, Saida: e.Saida, SaidaTag: tag, Chave: e.Chave, Motivo: e.Motivo, IPAntigo: e.IPAntigo,
+		IPNovo: e.IPNovo, HashAntigo: e.HashAntigo, HashNovo: e.HashNovo, Numero: num, Quando: time.Unix(0, e.QuandoNs).UTC().Format(time.RFC3339)}
+	if strings.Contains(e.Chave, ",") {
+		for _, c := range strings.Split(e.Chave, ",") {
+			r.Tribunais = append(r.Tribunais, NomeTribunal(c))
+		}
+	} else {
+		r.Tribunal = NomeTribunal(e.Chave)
+	}
+	return r
 }
 
 func envInt(k string, def int) int {
@@ -99,6 +110,10 @@ func rotacaoOptionsFromEnv(o *Options) {
 	o.RotacaoAuto = v == "" || v == "true" || v == "1"
 	o.RotacaoPorNodeMin = envInt("RESIN_ROTACAO_POR_NODE_MIN", defaultRotacaoPorNodeMin)
 	o.RotacaoPorHora = envInt("RESIN_ROTACAO_POR_HORA", defaultRotacaoPorHora)
+	o.RotacaoMinTribunais = defaultMinTribunais
+	if n, err := strconv.Atoi(os.Getenv("RESIN_ROTACAO_MIN_TRIBUNAIS")); err == nil && n >= 0 {
+		o.RotacaoMinTribunais = n
+	}
 	o.WebhookURL = os.Getenv("RESIN_EVENTOS_WEBHOOK_URL")
 }
 
@@ -213,8 +228,10 @@ func (m *Manager) trocarLocked(n NodeInfo, motivo, chave string) (*TrocaResp, er
 	m.mu.Lock()
 	m.migrar(t.HashAntigo, t.HashNovo, t.IPNovo)
 	if chave != "" && t.IPNovo != "" && t.IPNovo != t.IPAntigo {
-		if b, ok := m.bloq[bkey{t.HashNovo, chave}]; ok {
-			m.liberarBloqueio(b, m.now(), "sistema", "troca_ip")
+		for _, c := range strings.Split(chave, ",") {
+			if b, ok := m.bloq[bkey{t.HashNovo, c}]; ok {
+				m.liberarBloqueio(b, m.now(), "sistema", "troca_ip")
+			}
 		}
 	}
 	m.mu.Unlock()
@@ -260,10 +277,14 @@ func (m *Manager) migrar(old, novo, ip string) {
 func (m *Manager) Bloquear(p BloqueioPedido) (*BloqueioResp, error) {
 	r, err := m.bloquear(p)
 	if err == nil {
-		if m.opt.Sincrono {
+		verificar := func() {
 			m.verificarParada(p.Chave)
+			m.verificarMultiTribunais()
+		}
+		if m.opt.Sincrono {
+			verificar()
 		} else {
-			go m.verificarParada(p.Chave)
+			go verificar()
 		}
 	}
 	return r, err
@@ -346,4 +367,46 @@ func (m *Manager) verificarParada(chave string) {
 		}
 	}
 	parado("teto_por_node")
+}
+
+// verificarMultiTribunais rotates the IP of a NordVPN output blocked in at
+// least RotacaoMinTribunais distinct tribunais (0.00:* ignored), within the same
+// caps and mutex as verificarParada. Exceeding a cap just skips (no event).
+func (m *Manager) verificarMultiTribunais() {
+	if !m.opt.RotacaoAuto || m.opt.RotacaoMinTribunais <= 0 {
+		return
+	}
+	m.mu.Lock()
+	now := m.now()
+	porNode := map[string][]string{}
+	for k := range m.bloq {
+		if _, blk := m.bloqueado(k.node, k.chave, now); blk && !EhTecnica(k.chave) {
+			porNode[k.node] = append(porNode[k.node], k.chave)
+		}
+	}
+	type cand struct {
+		n      NodeInfo
+		chaves []string
+	}
+	var cands []cand
+	for _, n := range m.be.Nodes() {
+		if cs := porNode[n.Hash]; n.Provedor == provedorNordVPN && n.Healthy && len(cs) >= m.opt.RotacaoMinTribunais {
+			sort.Strings(cs)
+			cands = append(cands, cand{n, cs})
+		}
+	}
+	m.mu.Unlock()
+	if len(cands) == 0 || !m.trocaMu.TryLock() {
+		return
+	}
+	defer m.trocaMu.Unlock()
+	sort.SliceStable(cands, func(i, j int) bool { return len(cands[i].chaves) > len(cands[j].chaves) })
+	for _, c := range cands {
+		if m.tetoGlobal(now) {
+			return
+		}
+		if !m.tetoNode(c.n.Tag, now) {
+			_, _ = m.trocarLocked(c.n, "bloqueios_em_n_tribunais", strings.Join(c.chaves, ","))
+		}
+	}
 }
