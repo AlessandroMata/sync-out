@@ -1,3 +1,4 @@
+import { cleanIP } from "../../lib/format";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ColumnDef } from "@tanstack/react-table";
@@ -325,7 +326,7 @@ export function PlatformDetailPage() {
       header: t("账号"),
       cell: ({ row }) => (
         <span className="lease-account-cell" title={row.original.account}>
-          {row.original.account || "-"}
+          {row.original.account || "—"}
         </span>
       ),
     },
@@ -336,8 +337,8 @@ export function PlatformDetailPage() {
         const lease = row.original;
         return (
           <span className="lease-node-cell" title={lease.node_tag || lease.node_hash}>
-            <strong>{lease.node_tag || "-"}</strong>
-            <small>{lease.node_hash || "-"}</small>
+            <strong>{lease.node_tag || "—"}</strong>
+            <small>{lease.node_hash || "—"}</small>
           </span>
         );
       },
@@ -345,7 +346,7 @@ export function PlatformDetailPage() {
     {
       accessorKey: "egress_ip",
       header: t("出口 IP"),
-      cell: ({ row }) => row.original.egress_ip || "-",
+      cell: ({ row }) => cleanIP(row.original.egress_ip),
     },
     {
       accessorKey: "expiry",

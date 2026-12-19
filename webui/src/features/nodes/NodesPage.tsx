@@ -12,6 +12,7 @@ import { OffsetPagination } from "../../components/ui/OffsetPagination";
 import { Select } from "../../components/ui/Select";
 import { ToastContainer } from "../../components/ui/Toast";
 import { useToast } from "../../hooks/useToast";
+import { cleanIP, EMPTY } from "../../lib/format";
 import { useI18n } from "../../i18n";
 import { formatApiErrorMessage } from "../../lib/error-message";
 import { readPageSize, savePageSize } from "../../lib/page-size";
@@ -187,7 +188,7 @@ function firstTag(node: { display_tag?: string; tags: { tag: string }[] }): stri
     return node.display_tag;
   }
   if (!node.tags.length) {
-    return "-";
+    return "—";
   }
   return node.tags[0].tag;
 }
@@ -242,7 +243,7 @@ function displayableReferenceLatencyMs(node: NodeSummary): number | null {
 
 function formatLatency(value: number): string {
   if (!Number.isFinite(value)) {
-    return "-";
+    return "—";
   }
   return `${value.toFixed(0)} ms`;
 }
@@ -256,7 +257,7 @@ function sortIndicator(active: boolean, order: SortOrder): string {
 
 function regionToFlag(region: string | undefined): string {
   if (!region || region.length !== 2) {
-    return region || "-";
+    return region || "—";
   }
   const code = region.toUpperCase();
   const flag = String.fromCodePoint(...[...code].map((c) => c.charCodeAt(0) + 127397));
@@ -302,7 +303,7 @@ function RoutingNumberInput({
       max={max}
       title={title}
       value={draft}
-      style={{ width: "5.5rem" }}
+      style={{ width: "4rem" }}
       onChange={(e) => setDraft(e.target.value)}
       onBlur={commit}
       onKeyDown={(e) => {
@@ -444,7 +445,7 @@ export function NodesPage() {
     mutationFn: async (hash: string) => reconnectNode(hash),
     onSuccess: async (result) => {
       await refreshNodes();
-      showToast("success", t("重连完成：出口 IP={{ip}}", { ip: result.egress_ip || "-" }));
+      showToast("success", t("重连完成：出口 IP={{ip}}", { ip: result.egress_ip || "—" }));
     },
     onError: async (error) => {
       await refreshNodes();
@@ -462,7 +463,7 @@ export function NodesPage() {
     mutationFn: async (hash: string) => trocarIP(hash),
     onSuccess: async (result) => {
       await refreshNodes();
-      showToast("success", t("IP 已更换：{{old}} → {{new}}", { old: result.ip_antigo || "-", new: result.ip_novo || "-" }));
+      showToast("success", t("IP 已更换：{{old}} → {{new}}", { old: result.ip_antigo || "—", new: result.ip_novo || "—" }));
     },
     onError: async (error) => {
       await refreshNodes();
@@ -517,8 +518,8 @@ export function NodesPage() {
       showToast(
         "success",
         t("出口探测完成：出口 IP={{ip}}，区域={{region}}，延迟={{latency}}", {
-          ip: result.egress_ip || "-",
-          region: result.region || "-",
+          ip: result.egress_ip || "—",
+          region: result.region || "—",
           latency: formatLatency(result.latency_ewma_ms),
         })
       );
@@ -649,6 +650,7 @@ export function NodesPage() {
   };
 
   const col = createColumnHelper<NodeSummary>();
+  const tipoLabel = (v: string) => (v === "datacenter" ? t("机房") : v === "residencial" ? t("住宅") : v.toUpperCase());
 
   const nodeColumns = [
     col.display({
@@ -709,6 +711,7 @@ export function NodesPage() {
       },
     }),
     col.accessor("region", {
+      meta: { cls: "col-md" },
       header: () => (
         <button type="button" className="table-sort-btn" onClick={() => changeSort("region")}>
           {t("区域")}
@@ -727,7 +730,7 @@ export function NodesPage() {
     col.accessor("egress_ip", {
       header: t("出口 IP"),
       cell: (info) => {
-        const val = info.getValue() || "-";
+        const val = cleanIP(info.getValue());
         return (
           <div style={{ maxWidth: "100px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={val}>
             {val}
@@ -760,12 +763,13 @@ export function NodesPage() {
     }),
     col.display({
       id: "reference_latency_ms",
+      meta: { cls: "col-md" },
       header: t("参考延迟"),
       cell: (info) => {
         const node = info.row.original;
         const latencyMs = displayableReferenceLatencyMs(node);
         if (latencyMs === null) {
-          return "-";
+          return EMPTY;
         }
         return (
           <span style={{ color: referenceLatencyColor(latencyMs), fontWeight: 600 }}>
@@ -775,10 +779,12 @@ export function NodesPage() {
       },
     }),
     col.accessor("last_latency_probe_attempt", {
+      meta: { cls: "col-lo" },
       header: t("上次探测"),
       cell: (info) => formatRelativeTime(info.getValue()),
     }),
     col.accessor("priority", {
+      meta: { cls: "col-md" },
       header: () => (
         <button type="button" className="table-sort-btn" onClick={() => changeSort("priority")}>
           {t("优先级")}
@@ -799,12 +805,12 @@ export function NodesPage() {
       header: t("出口类型"),
       cell: (info) => (
         <Select
-          value={info.getValue()}
+          value={info.getValue() || "datacenter"}
           aria-label={t("出口类型")}
           onChange={(event) => routingMutation.mutate({ hash: info.row.original.node_hash, patch: { tipo: event.target.value } })}
         >
           {EGRESS_TIPOS.map((v) => (
-            <option key={v} value={v}>{v}</option>
+            <option key={v} value={v}>{tipoLabel(v)}</option>
           ))}
         </Select>
       ),
@@ -834,6 +840,7 @@ export function NodesPage() {
       ),
     }),
     col.accessor("weight", {
+      meta: { cls: "col-md" },
       header: t("权重"),
       cell: (info) => (
         <RoutingNumberInput
@@ -846,6 +853,7 @@ export function NodesPage() {
       ),
     }),
     col.accessor("failure_count", {
+      meta: { cls: "col-lo" },
       header: () => (
         <button type="button" className="table-sort-btn" onClick={() => changeSort("failure_count")}>
           {t("连续失败")}
@@ -854,7 +862,7 @@ export function NodesPage() {
       ),
       cell: (info) => {
         const node = info.row.original;
-        return !node.has_outbound ? "-" : node.failure_count;
+        return !node.has_outbound ? EMPTY : node.failure_count;
       },
     }),
     col.display({
@@ -871,6 +879,7 @@ export function NodesPage() {
       },
     }),
     col.accessor("created_at", {
+      meta: { cls: "col-lo" },
       header: () => (
         <button type="button" className="table-sort-btn" onClick={() => changeSort("created_at")}>
           {t("创建时间")}
@@ -879,7 +888,7 @@ export function NodesPage() {
       ),
       cell: (info) => {
         const val = formatDateTime(info.getValue());
-        if (val === "-") return val;
+        if (val === EMPTY) return val;
         const parts = val.split(" ");
         if (parts.length >= 2) {
           return (
@@ -1186,7 +1195,7 @@ export function NodesPage() {
                   </div>
                   <div>
                     <span>{t("连续失败")}</span>
-                    <p>{!detailNode.has_outbound ? "-" : detailNode.failure_count}</p>
+                    <p>{!detailNode.has_outbound ? EMPTY : detailNode.failure_count}</p>
                   </div>
                   <div>
                     <span>{t("优先级")}</span>
@@ -1245,7 +1254,7 @@ export function NodesPage() {
                   <div>
                     <span>{t("出口 / 区域")}</span>
                     <p>
-                      {detailNode.egress_ip || "-"} / {regionToFlag(detailNode.region)}
+                      {detailNode.egress_ip || "—"} / {regionToFlag(detailNode.region)}
                     </p>
                   </div>
                   <div>

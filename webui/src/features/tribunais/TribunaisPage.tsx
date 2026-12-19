@@ -237,7 +237,7 @@ export function TribunaisPage() {
                       {item.ocupacao.ativas} / {item.ocupacao.total}
                     </td>
                     <td>
-                      {item.bloqueios.length === 0 ? "-" : null}
+                      {item.bloqueios.length === 0 ? "—" : null}
                       {item.bloqueios.map((b) => (
                         <span key={b.saida} className="trib-bloq" title={b.motivo}>
                           {b.saida_tag || b.saida.slice(0, 8)} · {formatCountdown(b.ate, now)}

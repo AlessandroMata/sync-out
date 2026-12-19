@@ -1,3 +1,4 @@
+import { cleanIP } from "../../lib/format";
 import { useQuery } from "@tanstack/react-query";
 import { createColumnHelper } from "@tanstack/react-table";
 import { AlertTriangle, Eraser, Info, RefreshCw, Sparkles, X } from "lucide-react";
@@ -80,14 +81,14 @@ function LogNodeInfo({ log }: { log: RequestLogItem }) {
       {tag}
     </Link>
   ) : (
-    <span className="logs-node-name" title={hash || undefined}>{hash ? hash.slice(0, 12) : "-"}</span>
+    <span className="logs-node-name" title={hash || undefined}>{hash ? hash.slice(0, 12) : "—"}</span>
   );
 
   return (
     <div className="logs-cell-stack">
       <div className="logs-node-path">{renderNode(log.node_tag)}</div>
       <small className="logs-node-egress">
-        <span title={log.egress_ip}>{log.egress_ip || "-"}</span>
+        <span title={log.egress_ip}>{cleanIP(log.egress_ip)}</span>
         {log.chain_proxy ? (
           log.relay_node_tag || log.relay_node_hash ? (
             <span className="logs-relay-via">
@@ -150,7 +151,7 @@ function formatDurationMs(value: number): string {
 
 function formatOptionalDurationMs(value: number | undefined): string {
   if (value === undefined || value === null || value <= 0) {
-    return "-";
+    return "—";
   }
   return formatDurationMs(value);
 }
@@ -392,12 +393,12 @@ function dateLocale(): string {
 
 function splitDateTime(input: string): { date: string; time: string } {
   if (!input) {
-    return { date: "-", time: "-" };
+    return { date: "—", time: "—" };
   }
 
   const value = new Date(input);
   if (Number.isNaN(value.getTime())) {
-    return { date: input, time: "-" };
+    return { date: input, time: "—" };
   }
 
   const date = new Intl.DateTimeFormat(dateLocale(), {
@@ -693,8 +694,8 @@ export function RequestLogsPage() {
           const log = info.row.original;
           return (
             <div className="logs-cell-stack">
-              <span>{log.platform_name || "-"}</span>
-              <small>{log.account || "-"}</small>
+              <span>{log.platform_name || "—"}</span>
+              <small>{log.account || "—"}</small>
             </div>
           );
         },
@@ -706,8 +707,8 @@ export function RequestLogsPage() {
           const log = info.row.original;
           return (
             <div className="logs-cell-stack">
-              <span title={log.target_host}>{log.target_host || "-"}</span>
-              <small title={log.target_url}>{log.target_url || "-"}</small>
+              <span title={log.target_host}>{log.target_host || "—"}</span>
+              <small title={log.target_url}>{log.target_url || "—"}</small>
             </div>
           );
         },
@@ -719,8 +720,8 @@ export function RequestLogsPage() {
           const log = info.row.original;
           return (
             <div className="logs-cell-stack">
-              <span>{log.http_method || "-"}</span>
-              <small>{log.http_status || "-"}</small>
+              <span>{log.http_method || "—"}</span>
+              <small>{log.http_status || "—"}</small>
             </div>
           );
         },
@@ -1036,7 +1037,7 @@ export function RequestLogsPage() {
                   <div>
                     <span>{t("HTTP")}</span>
                     <p>
-                      {detailLog.http_method || "-"} {detailLog.http_status || "-"}
+                      {detailLog.http_method || "—"} {detailLog.http_status || "—"}
                     </p>
                   </div>
 
@@ -1050,19 +1051,19 @@ export function RequestLogsPage() {
                   </div>
                   <div>
                     <span>{t("平台")}</span>
-                    <p>{detailLog.platform_name || "-"}</p>
+                    <p>{detailLog.platform_name || "—"}</p>
                   </div>
                   <div>
                     <span>{t("账号")}</span>
-                    <p>{detailLog.account || "-"}</p>
+                    <p>{detailLog.account || "—"}</p>
                   </div>
                   <div>
                     <span>{t("出口 IP")}</span>
-                    <p>{detailLog.egress_ip || "-"}</p>
+                    <p>{cleanIP(detailLog.egress_ip)}</p>
                   </div>
                   <div>
                     <span>{t("客户端 IP")}</span>
-                    <p>{detailLog.client_ip || "-"}</p>
+                    <p>{detailLog.client_ip || "—"}</p>
                   </div>
                 </div>
               </section>
@@ -1136,8 +1137,8 @@ export function RequestLogsPage() {
                 <div className="stats-grid">
                   <div>
                     <span>{t("目标地址")}</span>
-                    <p>{detailLog.target_host || "-"}</p>
-                    <code style={{ display: 'block', marginTop: '4px', fontSize: '11px', color: 'var(--text-muted)', wordBreak: 'break-all' }}>{detailLog.target_url || "-"}</code>
+                    <p>{detailLog.target_host || "—"}</p>
+                    <code style={{ display: 'block', marginTop: '4px', fontSize: '11px', color: 'var(--text-muted)', wordBreak: 'break-all' }}>{detailLog.target_url || "—"}</code>
                   </div>
 
                   <div>
@@ -1152,7 +1153,7 @@ export function RequestLogsPage() {
                   <div>
                     <span>{t("节点")}</span>
                     <LogNodeInfo log={detailLog} />
-                    <code style={{ display: 'block', marginTop: '4px', fontSize: '11px', color: 'var(--text-muted)', wordBreak: 'break-all' }}>{detailLog.node_hash || "-"}</code>
+                    <code style={{ display: 'block', marginTop: '4px', fontSize: '11px', color: 'var(--text-muted)', wordBreak: 'break-all' }}>{detailLog.node_hash || "—"}</code>
                     {detailLog.chain_proxy && detailLog.relay_node_hash ? (
                       <code className="muted" style={{ fontSize: "11px", wordBreak: "break-all" }}>
                         {t("线路")}：{detailLog.relay_node_hash}

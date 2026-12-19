@@ -68,7 +68,7 @@ export function TailscalePage() {
                   </span>
                 </td>
                 <td>{m.last_seen ? new Date(m.last_seen).toLocaleString() : "-"}</td>
-                <td>{m.usar_como_saida ? m.ip_publico || "-" : "-"}</td>
+                <td>{m.usar_como_saida ? m.ip_publico || "—" : "-"}</td>
                 <td>
                   <input
                     type="checkbox"

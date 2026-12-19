@@ -7,12 +7,12 @@ function isLatinUnits(): boolean {
 
 export function formatDateTime(input: string): string {
   if (!input) {
-    return "-";
+    return "—";
   }
 
   const time = new Date(input);
   if (Number.isNaN(time.getTime())) {
-    return input;
+    return "—";
   }
 
   const locale = getCurrentLocale();
@@ -28,7 +28,7 @@ export function formatDateTime(input: string): string {
   }).format(time);
 }
 
-export function formatGoDuration(input: string, emptyLabel = "-"): string {
+export function formatGoDuration(input: string, emptyLabel = "—"): string {
   const english = isLatinUnits();
   const raw = input.trim();
   if (!raw) {
@@ -95,7 +95,7 @@ export function formatGoDuration(input: string, emptyLabel = "-"): string {
   return `${seconds} 秒`;
 }
 
-export function formatRelativeTime(input: string | null | undefined, emptyLabel = "-"): string {
+export function formatRelativeTime(input: string | null | undefined, emptyLabel = "—"): string {
   const english = isLatinUnits();
   if (!input) {
     return emptyLabel;

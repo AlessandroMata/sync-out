@@ -63,11 +63,11 @@ export function EventosPage() {
                 <tr key={e.id}>
                   <td>{new Date(e.quando).toLocaleString()}</td>
                   <td>{e.tipo}</td>
-                  <td>{e.saida || "-"}</td>
-                  <td>{e.chave || "-"}</td>
-                  <td>{e.motivo || "-"}</td>
-                  <td>{e.ip_antigo || "-"}</td>
-                  <td>{e.ip_novo || "-"}</td>
+                  <td>{e.saida || "—"}</td>
+                  <td>{e.chave || "—"}</td>
+                  <td>{e.motivo || "—"}</td>
+                  <td>{e.ip_antigo || "—"}</td>
+                  <td>{e.ip_novo || "—"}</td>
                 </tr>
               ))}
             </tbody>

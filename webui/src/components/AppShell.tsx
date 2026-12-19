@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   AlertTriangle,
@@ -15,6 +16,8 @@ import {
   Scale,
   Settings,
   Layers,
+  Menu,
+  X,
 } from "lucide-react";
 import { NavLink, Outlet, useNavigate } from "react-router-dom";
 import { motion } from "framer-motion";
@@ -59,6 +62,27 @@ export function AppShell() {
   const clearToken = useAuthStore((state) => state.clearToken);
   const token = useAuthStore((state) => state.token);
   const navigate = useNavigate();
+  const [menuOpen, setMenuOpen] = useState(false);
+
+  // Cards no mobile: copia o texto do <th> para data-label de cada <td>.
+  useEffect(() => {
+    const main = document.querySelector(".main");
+    if (!main) return;
+    const label = () => {
+      main.querySelectorAll("table.data-table").forEach((table) => {
+        const heads = Array.from(table.querySelectorAll("thead th")).map((th) => th.textContent?.trim() ?? "");
+        table.querySelectorAll("tbody tr").forEach((tr) => {
+          Array.from(tr.children).forEach((td, i) => {
+            if (heads[i] && td.getAttribute("data-label") !== heads[i]) td.setAttribute("data-label", heads[i]);
+          });
+        });
+      });
+    };
+    label();
+    const obs = new MutationObserver(label);
+    obs.observe(main, { childList: true, subtree: true });
+    return () => obs.disconnect();
+  }, []);
   const envConfigQuery = useQuery({
     queryKey: ["system-config-env", "shell"],
     queryFn: getEnvConfig,
@@ -95,7 +119,7 @@ export function AppShell() {
 
   return (
     <div className="app-layout">
-      <aside className="sidebar">
+      <aside className={cn("sidebar", menuOpen && "sidebar-open")}>
         <div className="brand">
           <div className="brand-logo" aria-hidden="true">
             <img src={logoSrc} alt="Resin Logo" style={{ width: 20, height: 20 }} />
@@ -111,10 +135,19 @@ export function AppShell() {
             </div>
             <p className="brand-subtitle">{t("高性能粘性代理池 · 管理面板")}</p>
           </div>
+          <button
+            type="button"
+            className="nav-toggle"
+            aria-label={t("菜单")}
+            aria-expanded={menuOpen}
+            onClick={() => setMenuOpen((v) => !v)}
+          >
+            {menuOpen ? <X size={20} /> : <Menu size={20} />}
+          </button>
         </div>
 
         <div className="sidebar-main">
-          <nav className="nav-list" aria-label={t("主导航")}>
+          <nav className="nav-list" aria-label={t("主导航")} onClick={() => setMenuOpen(false)}>
             {navItems.map((item) => {
               const Icon = item.icon;
               return (

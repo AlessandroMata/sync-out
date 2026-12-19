@@ -27,7 +27,7 @@ function formatRemaining(ms: number): string {
 }
 
 function formatTime(iso: string): string {
-  return iso ? new Date(iso).toLocaleString() : "-";
+  return iso ? new Date(iso).toLocaleString() : "—";
 }
 
 function uniqueSorted(values: string[]): string[] {
@@ -212,9 +212,9 @@ export function BlacklistPage() {
                           {open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
                         </Button>
                       </td>
-                      <td>{item.ip || "-"}</td>
+                      <td>{item.ip || "—"}</td>
                       <td title={item.saida}>{item.saida_tag || item.saida}</td>
-                      <td>{item.tipo || "-"}</td>
+                      <td>{item.tipo || "—"}</td>
                       <td>
                         <div>{item.chave}</div>
                         <div className="muted">{item.rotulo}</div>
@@ -224,7 +224,7 @@ export function BlacklistPage() {
                           </Badge>
                         ) : null}
                       </td>
-                      <td>{item.motivo || "-"}</td>
+                      <td>{item.motivo || "—"}</td>
                       <td>{item.origem}</td>
                       <td>{formatTime(item.inicio)}</td>
                       <td>{formatTime(item.fim)}</td>
