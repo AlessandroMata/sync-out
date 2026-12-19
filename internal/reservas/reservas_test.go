@@ -63,9 +63,38 @@ type fakeStore struct {
 	hist []state.Historico
 	est  map[string]state.EstatHora
 	evs  []state.Evento
+	rsv  map[[2]string]state.Reserva
 }
 
-func newStore() *fakeStore { return &fakeStore{uso: map[string]int{}} }
+func newStore() *fakeStore {
+	return &fakeStore{uso: map[string]int{}, rsv: map[[2]string]state.Reserva{}}
+}
+
+func (s *fakeStore) ListReservas() ([]state.Reserva, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []state.Reserva
+	for _, r := range s.rsv {
+		out = append(out, r)
+	}
+	return out, nil
+}
+func (s *fakeStore) UpsertReservas(rs []state.Reserva) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, r := range rs {
+		s.rsv[[2]string{r.Chave, r.Conta}] = r
+	}
+	return nil
+}
+func (s *fakeStore) DeleteReservas(ks [][2]string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, k := range ks {
+		delete(s.rsv, k)
+	}
+	return nil
+}
 
 func (s *fakeStore) GetTribunaisConfig() (string, error) { return s.yml, nil }
 func (s *fakeStore) SetTribunaisConfig(y string) error   { s.yml = y; return nil }

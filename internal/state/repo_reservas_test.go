@@ -69,3 +69,27 @@ func TestTribunaisBloqueiosUsoPersist(t *testing.T) {
 		t.Fatalf("dia antigo deveria ter sido podado: %v", old)
 	}
 }
+
+func TestReservasPersistMigrarHash(t *testing.T) {
+	repo := newTestStateRepo(t)
+	a := Reserva{Chave: "8.26:ESAJ", Conta: "c1", NodeHash: "aa", SaidaTag: "t", IP: "1.1.1.1", CriadaEmNs: 1, ExpiraEmNs: 10}
+	b := Reserva{Chave: "8.05:PJE", Conta: "c1", NodeHash: "bb", ExpiraEmNs: 20}
+	if err := repo.UpsertReservas([]Reserva{a, b}); err != nil {
+		t.Fatal(err)
+	}
+	a.ExpiraEmNs = 99
+	if err := repo.UpsertReservas([]Reserva{a}); err != nil { // upsert
+		t.Fatal(err)
+	}
+	if err := repo.MigrarNodeHash("aa", "cc"); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.DeleteReservas([][2]string{{"8.05:PJE", "c1"}}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := repo.ListReservas()
+	a.NodeHash = "cc"
+	if err != nil || len(got) != 1 || got[0] != a {
+		t.Fatalf("got %v %v", got, err)
+	}
+}

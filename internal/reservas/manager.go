@@ -65,12 +65,16 @@ type Store interface {
 	InsertEvento(state.Evento) (int64, error)
 	ListEventos(desde int64, limite int, tipo string, aposNs int64) ([]state.Evento, error)
 	MigrarNodeHash(old, novo string) error
+	ListReservas() ([]state.Reserva, error)
+	UpsertReservas([]state.Reserva) error
+	DeleteReservas([][2]string) error
 }
 
 // Options are the response-only settings.
 type Options struct {
-	ProxyURL string // SYNC_OUT_PROXY_URL_INTERNO
-	Maquina  string // SYNC_OUT_MAQUINA
+	ProxyURL string           // SYNC_OUT_PROXY_URL_INTERNO
+	Maquina  string           // SYNC_OUT_MAQUINA
+	Now      func() time.Time // relógio (testes); nil = time.Now
 
 	// IP rotation (RESIN_ROTACAO_*, RESIN_EVENTOS_WEBHOOK_URL).
 	RotacaoAuto       bool   // trocar IP automaticamente quando o tribunal fica sem saída vpn
@@ -151,6 +155,7 @@ type reserva struct {
 	chave, conta, node, tag, ip, tipo string
 	numero                            int
 	expira                            time.Time
+	criada                            time.Time
 }
 
 // Manager holds reservations (memory), blocks and daily usage (persisted).
@@ -164,6 +169,7 @@ type Manager struct {
 	cfg  Config
 	yml  string
 	res  map[rkey]*reserva
+	suja map[rkey]bool // renovadas/alteradas, ainda não gravadas (flush a cada 30 s)
 	bloq map[bkey]state.Bloqueio
 	uso  map[bkey]int
 	dia  string
@@ -189,8 +195,12 @@ func New(be Backend, st Store, opt Options) (*Manager, error) {
 	if err != nil {
 		loc = time.FixedZone("-03", -3*3600) // Brazil has no DST since 2019
 	}
-	m := &Manager{be: be, st: st, opt: opt, now: time.Now, loc: loc,
-		cfg: Config{Padrao: DefaultLimites}, res: map[rkey]*reserva{},
+	now := time.Now
+	if opt.Now != nil {
+		now = opt.Now
+	}
+	m := &Manager{be: be, st: st, opt: opt, now: now, loc: loc,
+		cfg: Config{Padrao: DefaultLimites}, res: map[rkey]*reserva{}, suja: map[rkey]bool{},
 		bloq: map[bkey]state.Bloqueio{}, uso: map[bkey]int{}, est: map[estKey]*estAcc{}}
 	if m.yml, err = st.GetTribunaisConfig(); err != nil {
 		return nil, err
@@ -220,6 +230,7 @@ func New(be Backend, st Store, opt Options) (*Manager, error) {
 		m.opt.RotacaoPorHora = defaultRotacaoPorHora
 	}
 	m.carregarRotacoes()
+	m.carregarReservas()
 	return m, nil
 }
 
@@ -230,6 +241,8 @@ func (m *Manager) Run(ctx context.Context) {
 	defer t.Stop()
 	fl := time.NewTicker(60 * time.Second)
 	defer fl.Stop()
+	rt := time.NewTicker(30 * time.Second)
+	defer rt.Stop()
 	flush := func() {
 		if err := m.FlushEstatisticas(); err != nil {
 			log.Printf("reservas: flush estatisticas: %v", err)
@@ -239,9 +252,12 @@ func (m *Manager) Run(ctx context.Context) {
 		select {
 		case <-ctx.Done():
 			flush()
+			m.flushReservas()
 			return
 		case <-fl.C:
 			flush()
+		case <-rt.C:
+			m.flushReservas()
 		case <-t.C:
 			m.mu.Lock()
 			m.limpar(m.now())
@@ -263,12 +279,16 @@ func (m *Manager) limpar(now time.Time) {
 		m.dia, m.uso = d, map[bkey]int{}
 	}
 	contas := map[string]bool{}
+	var venc [][2]string
 	for k, r := range m.res {
 		if !r.expira.After(now) {
 			delete(m.res, k)
+			delete(m.suja, k)
+			venc = append(venc, [2]string{k.chave, k.conta})
 			contas[r.conta] = true
 		}
 	}
+	m.apagarReservas(venc...)
 	for c := range contas {
 		m.religar(c)
 	}
@@ -475,9 +495,12 @@ func (m *Manager) reservar(p Pedido) (*Reserva, error) {
 				return nil, erro(500, "interno", err.Error())
 			}
 			cur.expira = exp
+			m.suja[k] = true
 			return m.resposta(cur, ef), nil
 		}
 		delete(m.res, k)
+		delete(m.suja, k)
+		m.apagarReservas([2]string{k.chave, k.conta})
 	}
 
 	var only string
@@ -533,11 +556,15 @@ func (m *Manager) reservar(p Pedido) (*Reserva, error) {
 	}
 
 	n := escolher(livres, occ)
-	r := &reserva{chave: p.Chave, conta: p.Conta, node: n.Hash, tag: n.Tag, ip: n.IP, tipo: n.Tipo, numero: n.Numero, expira: exp}
+	r := &reserva{chave: p.Chave, conta: p.Conta, node: n.Hash, tag: n.Tag, ip: n.IP, tipo: n.Tipo, numero: n.Numero, expira: exp, criada: now}
 	if err := m.be.SetLease(r.conta, r.node, r.ip, exp); err != nil {
 		return nil, erro(500, "interno", err.Error())
 	}
 	m.res[k] = r
+	delete(m.suja, k)
+	if err := m.st.UpsertReservas([]state.Reserva{paraLinha(r)}); err != nil {
+		log.Printf("reservas: persist reserva %s/%s: %v", r.chave, r.conta, err)
+	}
 	m.uso[bkey{n.Hash, p.Chave}]++
 	if err := m.st.IncUsoDiario(m.dia, n.Hash, p.Chave); err != nil {
 		log.Printf("reservas: persist uso diario: %v", err)
@@ -549,7 +576,10 @@ func (m *Manager) reservar(p Pedido) (*Reserva, error) {
 func (m *Manager) Liberar(chave, conta string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	delete(m.res, rkey{chave, conta})
+	k := rkey{chave, conta}
+	delete(m.res, k)
+	delete(m.suja, k)
+	m.apagarReservas([2]string{chave, conta})
 	m.religar(conta)
 }
 
@@ -1052,4 +1082,74 @@ func (m *Manager) poolsExistem(c Config) error {
 		}
 	}
 	return nil
+}
+
+func paraLinha(r *reserva) state.Reserva {
+	return state.Reserva{Chave: r.chave, Conta: r.conta, NodeHash: r.node, SaidaTag: r.tag, IP: r.ip,
+		CriadaEmNs: r.criada.UnixNano(), ExpiraEmNs: r.expira.UnixNano()}
+}
+
+// apagarReservas removes the rows synchronously (rare: release/expiry/replace).
+func (m *Manager) apagarReservas(ks ...[2]string) {
+	if err := m.st.DeleteReservas(ks); err != nil {
+		log.Printf("reservas: apagar reservas: %v", err)
+	}
+}
+
+// flushReservas writes the TTL renewals/hash moves batched since the last flush.
+func (m *Manager) flushReservas() {
+	m.mu.Lock()
+	var rs []state.Reserva
+	for k := range m.suja {
+		if r := m.res[k]; r != nil {
+			rs = append(rs, paraLinha(r))
+		}
+	}
+	m.suja = map[rkey]bool{}
+	m.mu.Unlock()
+	if err := m.st.UpsertReservas(rs); err != nil {
+		log.Printf("reservas: flush reservas: %v", err)
+		m.mu.Lock()
+		for _, x := range rs {
+			m.suja[rkey{x.Chave, x.Conta}] = true
+		}
+		m.mu.Unlock()
+	}
+}
+
+// carregarReservas restores unexpired reservations at boot and relinks the
+// account leases. Rows for vanished nodes or already expired are dropped.
+func (m *Manager) carregarReservas() {
+	rs, err := m.st.ListReservas()
+	if err != nil {
+		log.Printf("reservas: carregar reservas: %v", err)
+		return
+	}
+	now := m.now()
+	nodes := map[string]NodeInfo{}
+	for _, n := range m.be.Nodes() {
+		nodes[n.Hash] = n
+	}
+	var descartar [][2]string
+	contas := map[string]bool{}
+	for _, x := range rs {
+		exp := time.Unix(0, x.ExpiraEmNs)
+		if !exp.After(now) {
+			descartar = append(descartar, [2]string{x.Chave, x.Conta})
+			continue
+		}
+		n, ok := nodes[x.NodeHash]
+		if !ok {
+			log.Printf("reservas: descartando reserva %s/%s: node %s inexistente", x.Chave, x.Conta, x.NodeHash)
+			descartar = append(descartar, [2]string{x.Chave, x.Conta})
+			continue
+		}
+		m.res[rkey{x.Chave, x.Conta}] = &reserva{chave: x.Chave, conta: x.Conta, node: x.NodeHash, tag: x.SaidaTag,
+			ip: x.IP, tipo: n.Tipo, numero: n.Numero, expira: exp, criada: time.Unix(0, x.CriadaEmNs)}
+		contas[x.Conta] = true
+	}
+	m.apagarReservas(descartar...)
+	for c := range contas {
+		m.religar(c)
+	}
 }

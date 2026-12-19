@@ -40,7 +40,8 @@ const (
 	stateVersionEventos                          = 19
 	stateVersionBlacklist                        = 20
 	stateVersionPoolsNumero                      = 21
-	stateLatestVersion                           = stateVersionPoolsNumero
+	stateVersionReservas                         = 22
+	stateLatestVersion                           = stateVersionReservas
 	stateLegacyBaselineVersion                   = stateVersionAddFixedAccountHeader
 
 	stateBaseSchemaMigration = stateMigrationsPath + "/000001_state_base.up.sql"

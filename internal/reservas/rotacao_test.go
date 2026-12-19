@@ -81,6 +81,12 @@ func (s *fakeStore) ativo(hash, chave string) bool {
 }
 
 func (s *fakeStore) MigrarNodeHash(old, novo string) error {
+	for k, r := range s.rsv {
+		if r.NodeHash == old {
+			r.NodeHash = novo
+			s.rsv[k] = r
+		}
+	}
 	for i, b := range s.rows {
 		if b.NodeHash == old && b.LiberadoEmNs == 0 {
 			s.rows[i].NodeHash = novo
