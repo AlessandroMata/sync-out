@@ -3826,3 +3826,210 @@ a {
   white-space: nowrap;
   overflow: hidden;
 }
+
+/* ── pools de saídas ── */
+.pool-badge {
+  color: #fff;
+  padding: 2px 8px;
+  border-radius: 10px;
+  font-size: 12px;
+}
+
+.pools-bar-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.pools-bar-head h3 {
+  margin: 0;
+}
+
+.pools-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.pool-chip {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface-strong);
+  font-size: 13px;
+}
+
+.pool-chip-active {
+  border-color: var(--primary, #1470ff);
+  box-shadow: 0 0 0 2px rgba(20, 112, 255, 0.18);
+}
+
+.pool-chip button {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.pool-chip > button:only-child {
+  padding: 6px 12px;
+}
+
+.pool-chip-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-width: 0;
+  padding: 6px 4px 6px 10px;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.pool-chip-act {
+  padding: 6px;
+  display: inline-flex;
+  opacity: 0.65;
+}
+
+.pool-chip-act:hover {
+  opacity: 1;
+}
+
+.pool-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  flex: none;
+}
+
+.pool-up {
+  color: var(--success, #16a34a);
+}
+
+.pool-down {
+  color: var(--warning, #d97706);
+}
+
+.pool-modal {
+  width: min(480px, 100%);
+}
+
+/* ── sem rolagem horizontal ── */
+.content,
+.content > *,
+.content .card,
+.data-table-wrap {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.content .row-gap-sm,
+.content .module-header,
+.content .list-card-header,
+.content .detail-actions,
+.content .nodes-pagination {
+  flex-wrap: wrap;
+}
+
+.content .data-table th,
+.content .data-table td,
+.content .data-table td *:not(svg) {
+  white-space: normal;
+}
+
+.content .module-header > *,
+.content .list-card-header > *,
+.content .trib-toolbar > * {
+  min-width: 0;
+}
+
+.content .module-header,
+.content .trib-toolbar {
+  flex-wrap: wrap;
+}
+
+.content h2,
+.content p,
+.content .module-description {
+  overflow-wrap: anywhere;
+}
+
+@media (min-width: 768px) and (max-width: 1023px) {
+  .platform-page .data-table,
+  .platform-page .data-table tbody,
+  .platform-page .data-table tr,
+  .platform-page .data-table td {
+    display: block;
+    width: 100%;
+  }
+
+  .platform-page .data-table thead {
+    display: none;
+  }
+
+  .platform-page .data-table tbody tr {
+    margin-bottom: 10px;
+    padding: 6px 10px;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background: var(--surface-strong);
+  }
+
+  .platform-page .data-table td {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 6px 2px;
+    text-align: right;
+  }
+
+  .platform-page .data-table td::before {
+    content: attr(data-label);
+    flex: none;
+    color: var(--text-muted);
+    font-size: 12px;
+    font-weight: 700;
+    text-align: left;
+  }
+
+  .platform-page .data-table td:empty {
+    display: none;
+  }
+}
+
+.content .list-card-header > div {
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+@media (max-width: 1023px) {
+  .content .data-table-subs td:nth-child(8),
+  .content .data-table-subs td:nth-child(9) {
+    width: 100%;
+  }
+}
+
+@media (max-width: 1023px) {
+  .content .data-table td {
+    flex-wrap: wrap;
+  }
+
+  .content .segmented-control {
+    min-width: 0;
+    max-width: 100%;
+  }
+}
+
+@media (max-width: 1120px) {
+  .app-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
