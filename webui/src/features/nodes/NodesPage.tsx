@@ -390,6 +390,12 @@ export function NodesPage() {
     unique_healthy_egress_ips: 0,
   };
   const nodes = nodesPage.items;
+  // IPs de egress repetidos entre saídas da página (mesmo IP quebra o teto por IP)
+  const ipsRepetidos = useMemo(() => {
+    const cont = new Map<string, number>();
+    for (const n of nodes) if (n.egress_ip) cont.set(n.egress_ip, (cont.get(n.egress_ip) ?? 0) + 1);
+    return new Set([...cont].filter(([, c]) => c > 1).map(([ip]) => ip));
+  }, [nodes]);
 
   const totalPages = Math.max(1, Math.ceil(nodesPage.total / pageSize));
 
@@ -731,6 +737,9 @@ export function NodesPage() {
         return (
           <div style={{ maxWidth: "100px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={val}>
             {val}
+            {ipsRepetidos.has(info.getValue() ?? "") && (
+              <Badge variant="warning" style={{ marginLeft: 4 }}>IP repetido</Badge>
+            )}
           </div>
         );
       },

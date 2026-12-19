@@ -5,7 +5,7 @@ import { Select } from "../../components/ui/Select";
 import { useI18n } from "../../i18n";
 import { listEventos } from "./api";
 
-const TIPOS = ["rotacao_iniciada", "rotacao_concluida", "rotacao_falhou", "tribunal_parado"];
+const TIPOS = ["rotacao_iniciada", "rotacao_concluida", "rotacao_falhou", "tribunal_parado", "ip_duplicado"];
 
 export function EventosPage() {
   const { t } = useI18n();

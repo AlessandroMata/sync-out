@@ -21,6 +21,7 @@ const (
 	EvRotacaoConcluida = "rotacao_concluida"
 	EvRotacaoFalhou    = "rotacao_falhou"
 	EvTribunalParado   = "tribunal_parado"
+	EvIPDuplicado      = "ip_duplicado"
 
 	provedorNordVPN = "nordvpn"
 	tipoVPN         = "vpn"
@@ -288,7 +289,9 @@ func (m *Manager) verificarParada(chave string) {
 	}
 	var cands []NodeInfo
 	eleg := 0
-	for _, n := range m.be.Nodes() {
+	nodes := m.be.Nodes()
+	m.agrupar(nodes)
+	for _, n := range nodes {
 		if n.Tipo != tipoVPN || !n.Healthy || !ef.aceita(n.Tipo, n.Pool) || (ef.PrioridadeMax != nil && n.Priority > *ef.PrioridadeMax) {
 			continue
 		}
@@ -307,7 +310,7 @@ func (m *Manager) verificarParada(chave string) {
 	}
 	// bloqueada há mais tempo = menor inicio (fallback: ate, quando inicio vazio)
 	desde := func(h string) int64 {
-		b := m.bloq[bkey{h, chave}]
+		b, _ := m.blocoDe(h, chave, now)
 		if b.InicioNs > 0 {
 			return b.InicioNs
 		}
@@ -346,4 +349,73 @@ func (m *Manager) verificarParada(chave string) {
 		}
 	}
 	parado("teto_por_node")
+}
+
+// ipDupDedup is the minimum gap between two ip_duplicado events of the same pair.
+const ipDupDedup = time.Hour
+
+// verificarDuplicados records ip_duplicado (once per hour per pair) for healthy
+// outputs sharing an egress IP and, with RotacaoAuto, swaps the IP of the
+// nordvpn output with the fewest active reservations (within the caps).
+func (m *Manager) verificarDuplicados() {
+	nodes := m.be.Nodes()
+	por := map[string][]NodeInfo{}
+	for _, n := range nodes {
+		if n.Healthy && ipValido(n.IP) {
+			por[n.IP] = append(por[n.IP], n)
+		}
+	}
+	var grupos [][]NodeInfo
+	for _, g := range por {
+		if len(g) > 1 {
+			sort.Slice(g, func(i, j int) bool { return g[i].Tag < g[j].Tag })
+			grupos = append(grupos, g)
+		}
+	}
+	if len(grupos) == 0 {
+		return
+	}
+	sort.Slice(grupos, func(i, j int) bool { return grupos[i][0].Tag < grupos[j][0].Tag })
+	if !m.trocaMu.TryLock() { // uma troca por vez
+		return
+	}
+	defer m.trocaMu.Unlock()
+	now := m.now()
+	if m.paradoEm == nil {
+		m.paradoEm = map[string]time.Time{}
+	}
+	m.mu.Lock()
+	ativas := map[string]int{}
+	for _, r := range m.res {
+		ativas[r.node]++
+	}
+	m.mu.Unlock()
+	trocou := false
+	for _, g := range grupos {
+		for i := range g {
+			for j := i + 1; j < len(g); j++ {
+				k := "ip_duplicado|" + g[i].Tag + "|" + g[j].Tag
+				if t, ok := m.paradoEm[k]; ok && now.Sub(t) < ipDupDedup {
+					continue
+				}
+				m.paradoEm[k] = now
+				m.registrar(state.Evento{Tipo: EvIPDuplicado, Saida: g[i].Tag, Motivo: "compartilha IP com " + g[j].Tag, IPAntigo: g[i].IP})
+			}
+		}
+		if !m.opt.RotacaoAuto || trocou || m.tetoGlobal(now) {
+			continue
+		}
+		var cands []NodeInfo
+		for _, n := range g {
+			if n.Provedor == provedorNordVPN && !m.tetoNode(n.Tag, now) {
+				cands = append(cands, n)
+			}
+		}
+		if len(cands) == 0 {
+			continue
+		}
+		sort.SliceStable(cands, func(i, j int) bool { return ativas[cands[i].Hash] < ativas[cands[j].Hash] })
+		_, _ = m.trocarLocked(cands[0], "ip_duplicado", "")
+		trocou = true // uma troca por verificação
+	}
 }
