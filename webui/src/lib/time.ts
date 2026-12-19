@@ -1,23 +1,14 @@
-import { getCurrentLocale } from "../i18n/locale";
-
-// en-US e pt-BR usam unidades latinas (d/h/m/s); só zh-CN usa texto chinês.
-function isLatinUnits(): boolean {
-  return getCurrentLocale() !== "zh-CN";
-}
-
 export function formatDateTime(input: string): string {
   if (!input) {
-    return "-";
+    return "—";
   }
 
   const time = new Date(input);
   if (Number.isNaN(time.getTime())) {
-    return input;
+    return "—";
   }
 
-  const locale = getCurrentLocale();
-
-  return new Intl.DateTimeFormat(locale, {
+  return new Intl.DateTimeFormat("pt-BR", {
     year: "numeric",
     month: "2-digit",
     day: "2-digit",
@@ -28,8 +19,7 @@ export function formatDateTime(input: string): string {
   }).format(time);
 }
 
-export function formatGoDuration(input: string, emptyLabel = "-"): string {
-  const english = isLatinUnits();
+export function formatGoDuration(input: string, emptyLabel = "—"): string {
   const raw = input.trim();
   if (!raw) {
     return emptyLabel;
@@ -62,7 +52,7 @@ export function formatGoDuration(input: string, emptyLabel = "-"): string {
 
   const wholeSeconds = Math.floor(totalSeconds);
   if (wholeSeconds <= 0) {
-    return english ? "0s" : "0 秒";
+    return "0s";
   }
 
   const days = Math.floor(wholeSeconds / 86_400);
@@ -70,33 +60,19 @@ export function formatGoDuration(input: string, emptyLabel = "-"): string {
   const minutes = Math.floor((wholeSeconds % 3_600) / 60);
   const seconds = wholeSeconds % 60;
 
-  if (english) {
-    if (days > 0) {
-      return `${days}d ${hours}h`;
-    }
-    if (hours > 0) {
-      return `${hours}h ${minutes}m`;
-    }
-    if (minutes > 0) {
-      return `${minutes}m ${seconds}s`;
-    }
-    return `${seconds}s`;
-  }
-
   if (days > 0) {
-    return `${days} 天 ${hours} 小时`;
+    return `${days}d ${hours}h`;
   }
   if (hours > 0) {
-    return `${hours} 小时 ${minutes} 分钟`;
+    return `${hours}h ${minutes}m`;
   }
   if (minutes > 0) {
-    return `${minutes} 分钟 ${seconds} 秒`;
+    return `${minutes}m ${seconds}s`;
   }
-  return `${seconds} 秒`;
+  return `${seconds}s`;
 }
 
-export function formatRelativeTime(input: string | null | undefined, emptyLabel = "-"): string {
-  const english = isLatinUnits();
+export function formatRelativeTime(input: string | null | undefined, emptyLabel = "—"): string {
   if (!input) {
     return emptyLabel;
   }
@@ -116,28 +92,10 @@ export function formatRelativeTime(input: string | null | undefined, emptyLabel 
   const months = Math.floor(days / 30);
   const years = Math.floor(days / 365);
 
-  if (getCurrentLocale() === "pt-BR") {
-    if (years > 0) return `há ${years} ano${years === 1 ? "" : "s"}`;
-    if (months > 0) return `há ${months} ${months === 1 ? "mês" : "meses"}`;
-    if (days > 0) return `há ${days} dia${days === 1 ? "" : "s"}`;
-    if (hours > 0) return `há ${hours} hora${hours === 1 ? "" : "s"}`;
-    if (minutes > 0) return `há ${minutes} minuto${minutes === 1 ? "" : "s"}`;
-    return "agora mesmo";
-  }
-
-  if (english) {
-    if (years > 0) return `${years} year${years === 1 ? "" : "s"} ago`;
-    if (months > 0) return `${months} month${months === 1 ? "" : "s"} ago`;
-    if (days > 0) return `${days} day${days === 1 ? "" : "s"} ago`;
-    if (hours > 0) return `${hours} hour${hours === 1 ? "" : "s"} ago`;
-    if (minutes > 0) return `${minutes} minute${minutes === 1 ? "" : "s"} ago`;
-    return "just now";
-  }
-
-  if (years > 0) return `${years} 年前`;
-  if (months > 0) return `${months} 个月前`;
-  if (days > 0) return `${days} 天前`;
-  if (hours > 0) return `${hours} 小时前`;
-  if (minutes > 0) return `${minutes} 分钟前`;
-  return "刚刚";
+  if (years > 0) return `há ${years} ano${years === 1 ? "" : "s"}`;
+  if (months > 0) return `há ${months} ${months === 1 ? "mês" : "meses"}`;
+  if (days > 0) return `há ${days} dia${days === 1 ? "" : "s"}`;
+  if (hours > 0) return `há ${hours} hora${hours === 1 ? "" : "s"}`;
+  if (minutes > 0) return `há ${minutes} minuto${minutes === 1 ? "" : "s"}`;
+  return "agora mesmo";
 }

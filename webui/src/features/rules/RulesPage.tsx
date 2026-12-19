@@ -112,10 +112,10 @@ export function RulesPage() {
       const prefix = createPrefix.trim();
       const headers = parseHeaderList(createHeadersRaw);
       if (!prefix) {
-        throw new Error("地址前缀不能为空");
+        throw new Error("O prefixo de URL não pode estar vazio");
       }
       if (!headers.length) {
-        throw new Error("请求头不能为空");
+        throw new Error("Os cabeçalhos não podem estar vazios");
       }
       return upsertRule(prefix, headers);
     },
@@ -124,7 +124,7 @@ export function RulesPage() {
       setCreateModalOpen(false);
       setCreatePrefix("");
       setCreateHeadersRaw("");
-      showToast("success", t("规则 {{prefix}} 已创建", { prefix: rule.url_prefix }));
+      showToast("success", t("Regra {{prefix}} criada", { prefix: rule.url_prefix }));
     },
     onError: (error) => {
       showToast("error", formatApiErrorMessage(error, t));
@@ -136,17 +136,17 @@ export function RulesPage() {
       const prefix = formPrefix.trim();
       const headers = parseHeaderList(formHeadersRaw);
       if (!prefix) {
-        throw new Error("地址前缀不能为空");
+        throw new Error("O prefixo de URL não pode estar vazio");
       }
       if (!headers.length) {
-        throw new Error("请求头不能为空");
+        throw new Error("Os cabeçalhos não podem estar vazios");
       }
       return upsertRule(prefix, headers);
     },
     onSuccess: async (rule) => {
       await invalidateRules();
       syncFormFromRule(rule);
-      showToast("success", t("规则 {{prefix}} 已保存", { prefix: rule.url_prefix }));
+      showToast("success", t("Regra {{prefix}} salva", { prefix: rule.url_prefix }));
     },
     onError: (error) => {
       showToast("error", formatApiErrorMessage(error, t));
@@ -164,7 +164,7 @@ export function RulesPage() {
         setSelectedPrefix("");
         setDrawerOpen(false);
       }
-      showToast("success", t("规则 {{prefix}} 已删除", { prefix }));
+      showToast("success", t("Regra {{prefix}} excluída", { prefix }));
     },
     onError: (error) => {
       showToast("error", formatApiErrorMessage(error, t));
@@ -177,7 +177,7 @@ export function RulesPage() {
     mutationFn: async () => {
       const targetURL = resolveURL.trim();
       if (!targetURL) {
-        throw new Error("请输入 URL");
+        throw new Error("Informe uma URL");
       }
       return resolveRule(targetURL);
     },
@@ -191,10 +191,10 @@ export function RulesPage() {
 
   const handleDelete = useCallback(async (rule: Rule) => {
     if (isFallbackRule(rule)) {
-      showToast("error", '兜底规则 "*" 不允许删除');
+      showToast("error", 'A regra de fallback "*" não pode ser excluída');
       return;
     }
-    const confirmed = window.confirm(t("确认删除规则 {{prefix}} 吗？", { prefix: rule.url_prefix }));
+    const confirmed = window.confirm(t("Excluir a regra {{prefix}}?", { prefix: rule.url_prefix }));
     if (!confirmed) {
       return;
     }
@@ -240,22 +240,22 @@ export function RulesPage() {
   const ruleColumns = useMemo(
     () => [
       col.accessor("url_prefix", {
-        header: t("URL 前缀"),
+        header: t("Prefixo de URL"),
         cell: (info) => <span title={info.getValue()}>{info.getValue()}</span>,
       }),
       col.display({
         id: "headers",
-        header: t("请求头"),
+        header: t("Cabeçalhos"),
         cell: (info) => <RuleHeadersPreview rule={info.row.original} />,
       }),
       col.display({
         id: "actions",
-        header: t("操作"),
+        header: t("Ações"),
         cell: (info) => {
           const rule = info.row.original;
           return (
             <div className="subscriptions-row-actions" onClick={(event) => event.stopPropagation()}>
-              <Button size="sm" variant="ghost" onClick={() => openDrawerForRule(rule)} title={t("编辑")}>
+              <Button size="sm" variant="ghost" onClick={() => openDrawerForRule(rule)} title={t("Editar")}>
                 <Pencil size={14} />
               </Button>
               <Button
@@ -263,7 +263,7 @@ export function RulesPage() {
                 variant="ghost"
                 onClick={() => void handleDelete(rule)}
                 disabled={isDeletePending || isFallbackRule(rule)}
-                title={isFallbackRule(rule) ? t('兜底规则 "*" 不可删除') : t("删除")}
+                title={isFallbackRule(rule) ? t('A regra de fallback "*" não pode ser excluída') : t("Excluir")}
                 style={{ color: "var(--delete-btn-color, #c27070)" }}
               >
                 <Trash2 size={14} />
@@ -280,8 +280,8 @@ export function RulesPage() {
     <section className="rules-page">
       <header className="module-header">
         <div>
-          <h2>{t("请求头规则")}</h2>
-          <p className="module-description">{t("为不同地址设置请求头规则，并先测试后应用。")}</p>
+          <h2>{t("Regras de cabeçalho")}</h2>
+          <p className="module-description">{t("Configure regras de cabeçalho por endereço e teste antes de aplicar.")}</p>
         </div>
       </header>
 
@@ -290,15 +290,15 @@ export function RulesPage() {
       <Card className="platform-list-card platform-directory-card rules-list-card">
         <div className="list-card-header">
           <div>
-            <h3>{t("规则列表")}</h3>
-            <p>{t("共 {{count}} 条", { count: rules.length })}</p>
+            <h3>{t("Lista de regras")}</h3>
+            <p>{t("{{count}} itens", { count: rules.length })}</p>
           </div>
           <div style={{ display: "flex", gap: "0.5rem", alignItems: "center" }}>
             <label className="search-box" htmlFor="rules-search" style={{ maxWidth: 200, margin: 0, gap: 6 }}>
               <Search size={16} />
               <Input
                 id="rules-search"
-                placeholder={t("搜索规则")}
+                placeholder={t("Buscar regras")}
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
                 style={{ padding: "6px 10px", borderRadius: 8 }}
@@ -306,11 +306,11 @@ export function RulesPage() {
             </label>
             <Button variant="secondary" size="sm" onClick={() => setCreateModalOpen(true)}>
               <Plus size={16} />
-              {t("新建")}
+              {t("Criar")}
             </Button>
             <Button variant="secondary" size="sm" onClick={() => setResolveModalOpen(true)}>
               <Bug size={16} />
-              {t("调试")}
+              {t("Depuração")}
             </Button>
             <Button
               variant="secondary"
@@ -319,14 +319,14 @@ export function RulesPage() {
               disabled={rulesQuery.isFetching}
             >
               <RefreshCw size={16} className={rulesQuery.isFetching ? "spin" : undefined} />
-              {t("刷新")}
+              {t("Atualizar")}
             </Button>
           </div>
         </div>
       </Card>
 
       <Card className="platform-cards-container subscriptions-table-card rules-table-card">
-        {rulesQuery.isLoading ? <p className="muted">{t("正在加载规则...")}</p> : null}
+        {rulesQuery.isLoading ? <p className="muted">{t("Carregando regras...")}</p> : null}
 
         {rulesQuery.isError ? (
           <div className="callout callout-error">
@@ -338,7 +338,7 @@ export function RulesPage() {
         {!rulesQuery.isLoading && !rules.length ? (
           <div className="empty-box">
             <Sparkles size={16} />
-            <p>{t("没有匹配规则")}</p>
+            <p>{t("Nenhuma regra corresponde")}</p>
           </div>
         ) : null}
 
@@ -354,12 +354,12 @@ export function RulesPage() {
       </Card>
 
       {drawerOpen ? (
-        <div className="drawer-overlay" role="dialog" aria-modal="true" aria-label={t("规则编辑抽屉")} onClick={() => setDrawerOpen(false)}>
+        <div className="drawer-overlay" role="dialog" aria-modal="true" aria-label={t("Gaveta de edição de regra")} onClick={() => setDrawerOpen(false)}>
           <Card className="drawer-panel" onClick={(event) => event.stopPropagation()}>
             <div className="drawer-header">
               <div>
-                <h3>{selectedRule?.url_prefix || t("规则编辑")}</h3>
-                <p>{t("编辑当前规则")}</p>
+                <h3>{selectedRule?.url_prefix || t("Editor de regras")}</h3>
+                <p>{t("Editar regra atual")}</p>
               </div>
               <div className="drawer-header-actions">
                 <Button variant="ghost" size="sm" onClick={() => setDrawerOpen(false)}>
@@ -371,18 +371,18 @@ export function RulesPage() {
             <div className="platform-drawer-layout">
               <section className="platform-drawer-section">
                 <div className="platform-drawer-section-head">
-                  <h4>{t("规则编辑")}</h4>
-                  <p>{t("修改地址前缀和请求头后保存。")}</p>
+                  <h4>{t("Editor de regras")}</h4>
+                  <p>{t("Altere o prefixo de URL e os cabeçalhos e salve.")}</p>
                 </div>
 
                 <form className="form-grid single-column" onSubmit={handleUpdateSubmit}>
                   <div className="field-group">
                     <label className="field-label" htmlFor="rule-prefix">
-                      {t("地址前缀")}
+                      {t("Prefixo de URL")}
                     </label>
                     <Input
                       id="rule-prefix"
-                      placeholder={t("例如 api.example.com/v1")}
+                      placeholder={t("ex.: api.example.com/v1")}
                       value={formPrefix}
                       onChange={(event) => setFormPrefix(event.target.value)}
                     />
@@ -390,12 +390,12 @@ export function RulesPage() {
 
                   <div className="field-group">
                     <label className="field-label" htmlFor="rule-headers">
-                      {t("请求头")}
+                      {t("Cabeçalhos")}
                     </label>
                     <Textarea
                       id="rule-headers"
                       rows={5}
-                      placeholder={t("每行一个 header，例如 Authorization")}
+                      placeholder={t("Um cabeçalho por linha, ex.: Authorization")}
                       value={formHeadersRaw}
                       onChange={(event) => setFormHeadersRaw(event.target.value)}
                     />
@@ -403,7 +403,7 @@ export function RulesPage() {
                   <div className="detail-actions" style={{ justifyContent: "flex-end" }}>
                     <Button type="submit" disabled={updateMutation.isPending}>
                       <Wand2 size={14} />
-                      {updateMutation.isPending ? t("保存中...") : t("保存规则")}
+                      {updateMutation.isPending ? t("Salvando...") : t("Salvar regra")}
                     </Button>
                   </div>
                 </form>
@@ -412,16 +412,16 @@ export function RulesPage() {
               {selectedRule ? (
                 <section className="platform-drawer-section platform-ops-section">
                   <div className="platform-drawer-section-head">
-                    <h4>{t("运维操作")}</h4>
+                    <h4>{t("Operações")}</h4>
                   </div>
                   <div className="platform-ops-list">
                     <article className="platform-op-item">
                       <div className="platform-op-copy">
-                        <h5>{t("删除规则")}</h5>
+                        <h5>{t("Excluir regra")}</h5>
                         <p className="platform-op-hint">
                           {isFallbackRule(selectedRule)
-                            ? t('兜底规则 "*" 仅允许编辑，不允许删除。')
-                            : t("删除后该规则将不再生效。")}
+                            ? t('A regra de fallback "*" só pode ser editada, não excluída.')
+                            : t("Após a exclusão, esta regra deixará de valer.")}
                         </p>
                       </div>
                       <Button
@@ -429,7 +429,7 @@ export function RulesPage() {
                         onClick={() => void handleDelete(selectedRule)}
                         disabled={deleteMutation.isPending || isFallbackRule(selectedRule)}
                       >
-                        {t("删除")}
+                        {t("Excluir")}
                       </Button>
                     </article>
                   </div>
@@ -441,12 +441,12 @@ export function RulesPage() {
       ) : null}
 
       {resolveModalOpen ? (
-        <div className="modal-overlay" role="dialog" aria-modal="true" aria-label={t("规则测试")}>
+        <div className="modal-overlay" role="dialog" aria-modal="true" aria-label={t("Teste de regras")}>
           <Card className="modal-card rules-resolve-modal-card">
             <div className="modal-header">
               <div>
-                <h3>{t("规则测试")}</h3>
-                <p>{t("输入地址查看命中规则和请求头。")}</p>
+                <h3>{t("Teste de regras")}</h3>
+                <p>{t("Informe uma URL para ver a regra correspondente e os cabeçalhos.")}</p>
               </div>
               <Button variant="ghost" size="sm" onClick={() => setResolveModalOpen(false)}>
                 <X size={16} />
@@ -456,7 +456,7 @@ export function RulesPage() {
             <div className="rules-resolve-modal-body">
               <div className="field-group">
                 <label className="field-label" htmlFor="resolve-url">
-                  {t("目标地址")}
+                  {t("Endereço de destino")}
                 </label>
                 <Input
                   id="resolve-url"
@@ -472,17 +472,17 @@ export function RulesPage() {
                   onClick={() => void resolveMutation.mutateAsync()}
                   disabled={resolveMutation.isPending}
                 >
-                  {resolveMutation.isPending ? t("测试中...") : t("开始测试")}
+                  {resolveMutation.isPending ? t("Testando...") : t("Iniciar teste")}
                 </Button>
               </div>
 
               {resolveOutput ? (
                 <div className="resolve-result">
                   <p>
-                    <strong>{t("命中前缀：")}</strong> {resolveOutput.matched_url_prefix || t("无")}
+                    <strong>{t("Prefixo correspondente:")}</strong> {resolveOutput.matched_url_prefix || t("Nenhum")}
                   </p>
                   <div className="resolve-headers">
-                    <strong>{t("命中请求头：")}</strong>
+                    <strong>{t("Cabeçalhos correspondentes:")}</strong>
                     {resolveOutput.headers?.length ? (
                       <div className="resolve-badges">
                         {resolveOutput.headers.map((header) => (
@@ -492,7 +492,7 @@ export function RulesPage() {
                         ))}
                       </div>
                     ) : (
-                      <p className="muted">{t("无")}</p>
+                      <p className="muted">{t("Nenhum")}</p>
                     )}
                   </div>
                 </div>
@@ -506,7 +506,7 @@ export function RulesPage() {
         <div className="modal-overlay" role="dialog" aria-modal="true">
           <Card className="modal-card">
             <div className="modal-header">
-              <h3>{t("新建规则")}</h3>
+              <h3>{t("Nova regra")}</h3>
               <Button variant="ghost" size="sm" onClick={() => setCreateModalOpen(false)}>
                 <X size={16} />
               </Button>
@@ -515,11 +515,11 @@ export function RulesPage() {
             <form className="form-grid single-column" onSubmit={handleCreateSubmit}>
               <div className="field-group">
                 <label className="field-label" htmlFor="create-rule-prefix">
-                  {t("地址前缀")}
+                  {t("Prefixo de URL")}
                 </label>
                 <Input
                   id="create-rule-prefix"
-                  placeholder={t("例如 api.example.com/v1")}
+                  placeholder={t("ex.: api.example.com/v1")}
                   value={createPrefix}
                   onChange={(event) => setCreatePrefix(event.target.value)}
                 />
@@ -527,22 +527,22 @@ export function RulesPage() {
 
               <div className="field-group">
                 <label className="field-label" htmlFor="create-rule-headers">
-                  {t("请求头")}
+                  {t("Cabeçalhos")}
                 </label>
                 <Textarea
                   id="create-rule-headers"
                   rows={5}
-                  placeholder={t("每行一个 header，例如 Authorization")}
+                  placeholder={t("Um cabeçalho por linha, ex.: Authorization")}
                   value={createHeadersRaw}
                   onChange={(event) => setCreateHeadersRaw(event.target.value)}
                 />
               </div>
               <div className="detail-actions" style={{ justifyContent: "flex-end" }}>
                 <Button type="submit" disabled={createMutation.isPending}>
-                  {createMutation.isPending ? t("创建中...") : t("确认创建")}
+                  {createMutation.isPending ? t("Criando...") : t("Criar")}
                 </Button>
                 <Button variant="secondary" onClick={() => setCreateModalOpen(false)}>
-                  {t("取消")}
+                  {t("Cancelar")}
                 </Button>
               </div>
             </form>

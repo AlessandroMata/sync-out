@@ -7,13 +7,12 @@ import { z } from "zod";
 import { Card } from "../../components/ui/Card";
 import { Input } from "../../components/ui/Input";
 import { Button } from "../../components/ui/Button";
-import { LanguageSwitcher } from "../../components/LanguageSwitcher";
 import { useAuthStore } from "./auth-store";
 import { apiRequest, ApiError } from "../../lib/api-client";
 import { useI18n } from "../../i18n";
 
 const formSchema = z.object({
-  token: z.string().trim().min(1, "请输入 Admin Token"),
+  token: z.string().trim().min(1, "Informe o Admin Token"),
 });
 
 type LoginFormInput = z.infer<typeof formSchema>;
@@ -82,9 +81,9 @@ export function LoginPage() {
       });
     } catch (error) {
       if (error instanceof ApiError) {
-        setSubmitError(t("登录失败：{{message}}", { message: error.message }));
+        setSubmitError(t("Falha no login: {{message}}", { message: error.message }));
       } else {
-        setSubmitError(t("登录失败：无法连接 API。请确认 Resin 在 2260 端口运行，并使用 `npm run dev`（含 /api 代理）启动前端。"));
+        setSubmitError(t("Falha no login: não foi possível conectar à API. Verifique se o Resin está rodando na porta 2260 e se o frontend foi iniciado com `npm run dev` (com o proxy /api)."));
       }
       return;
     }
@@ -104,18 +103,17 @@ export function LoginPage() {
             <ShieldCheck size={18} />
           </div>
           <div className="login-heading-copy">
-            <h1 className="login-title">{t("管理员登录")}</h1>
+            <h1 className="login-title">{t("Login do administrador")}</h1>
           </div>
-          <LanguageSwitcher className="login-locale" />
         </div>
 
         <form className="login-form" onSubmit={onSubmit}>
           <label className="field-label field-label-with-info login-token-label" htmlFor="token">
-            <span>{t("管理员令牌")}</span>
+            <span>{t("Token de administrador")}</span>
             <span
               className="subscription-info-icon"
-              title={t("管理员令牌通过 `RESIN_ADMIN_TOKEN` 环境变量配置")}
-              aria-label={t("管理员令牌通过 `RESIN_ADMIN_TOKEN` 环境变量配置")}
+              title={t("O token de administrador é configurado pela variável de ambiente `RESIN_ADMIN_TOKEN`")}
+              aria-label={t("O token de administrador é configurado pela variável de ambiente `RESIN_ADMIN_TOKEN`")}
               tabIndex={0}
             >
               <Info size={14} />
@@ -134,8 +132,8 @@ export function LoginPage() {
               variant="ghost"
               size="sm"
               className="password-visibility-toggle"
-              aria-label={isPasswordVisible ? t("隐藏管理员令牌") : t("显示管理员令牌")}
-              title={isPasswordVisible ? t("隐藏管理员令牌") : t("显示管理员令牌")}
+              aria-label={isPasswordVisible ? t("Ocultar token de administrador") : t("Mostrar token de administrador")}
+              title={isPasswordVisible ? t("Ocultar token de administrador") : t("Mostrar token de administrador")}
               onClick={() => setIsPasswordVisible((visible) => !visible)}
             >
               {isPasswordVisible ? <EyeOff size={16} /> : <Eye size={16} />}
@@ -146,7 +144,7 @@ export function LoginPage() {
           {submitError ? <p className="field-error">{submitError}</p> : null}
 
           <Button type="submit" className="w-full login-submit" disabled={isSubmitting}>
-            {isSubmitting ? t("校验中...") : t("进入控制台")}
+            {isSubmitting ? t("Validando...") : t("Entrar no painel")}
           </Button>
         </form>
       </Card>

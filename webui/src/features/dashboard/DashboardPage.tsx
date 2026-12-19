@@ -68,9 +68,9 @@ type HistogramTooltipContentProps = {
 };
 
 const RANGE_OPTIONS: RangeOption[] = [
-  { key: "1h", label: "最近 1 小时", ms: 60 * 60 * 1000 },
-  { key: "6h", label: "最近 6 小时", ms: 6 * 60 * 60 * 1000 },
-  { key: "24h", label: "最近 24 小时", ms: 24 * 60 * 60 * 1000 },
+  { key: "1h", label: "Última 1 hora", ms: 60 * 60 * 1000 },
+  { key: "6h", label: "Últimas 6 horas", ms: 6 * 60 * 60 * 1000 },
+  { key: "24h", label: "Últimas 24 horas", ms: 24 * 60 * 60 * 1000 },
 ];
 
 const DEFAULT_REALTIME_REFRESH_SECONDS = 15;
@@ -370,8 +370,8 @@ function TrendTooltipContent({ active, payload, series, valueFormatter }: TrendT
           <tr>
             <td colSpan={hasPeaks ? 1 : 2}>{timeLabel}</td>
             {hasPeaks && <>
-              <th scope="col">{t("平均")}</th>
-              <th scope="col">{t("峰值")}</th>
+              <th scope="col">{t("Média")}</th>
+              <th scope="col">{t("Pico")}</th>
             </>}
           </tr>
         </thead>
@@ -454,7 +454,7 @@ function TrendChart({ labels, series, formatYAxisLabel, formatTooltipValue, aggr
     return (
       <div className="empty-box dashboard-empty">
         <AlertTriangle size={14} />
-        <p>{t("无可视化数据")}</p>
+        <p>{t("Sem dados para gráfico")}</p>
       </div>
     );
   }
@@ -548,8 +548,8 @@ function HistogramTooltipContent({ active, payload }: HistogramTooltipContentPro
 
   return (
     <div className="histogram-tooltip">
-      <p className="histogram-tooltip-title">{`${formatCount(lowerBound)}～${formatCount(upperBound)} ms`}</p>
-      <p className="histogram-tooltip-value">{t("节点数 {{count}}", { count: formatCount(safeCount) })}</p>
+      <p className="histogram-tooltip-title">{`${formatCount(lowerBound)}–${formatCount(upperBound)} ms`}</p>
+      <p className="histogram-tooltip-value">{t("Número de saídas {{count}}", { count: formatCount(safeCount) })}</p>
     </div>
   );
 }
@@ -582,7 +582,7 @@ function Histogram({ buckets }: { buckets: LatencyBucket[] }) {
     return (
       <div className="empty-box dashboard-empty">
         <AlertTriangle size={14} />
-        <p>{t("无分布数据")}</p>
+        <p>{t("Sem dados de distribuição")}</p>
       </div>
     );
   }
@@ -882,12 +882,12 @@ export function DashboardPage() {
     <section className="dashboard-page">
       <header className="module-header">
         <div>
-          <h2>{t("总览看板")}</h2>
-          <p className="module-description">{t("快速发现流量与节点异常，掌握整体运行状态。")}</p>
+          <h2>{t("Painel geral")}</h2>
+          <p className="module-description">{t("Detecte rapidamente anomalias de tráfego e de saídas e entenda o estado geral do runtime.")}</p>
         </div>
         <div className="dashboard-header-controls">
           <label className="dashboard-control">
-            <span>{t("时间范围")}</span>
+            <span>{t("Intervalo de tempo")}</span>
             <Select value={rangeKey} onChange={(event) => setRangeKey(event.target.value as RangeKey)}>
               {RANGE_OPTIONS.map((item) => (
                 <option key={item.key} value={item.key}>
@@ -912,10 +912,10 @@ export function DashboardPage() {
             <Waves size={18} />
           </div>
           <div>
-            <p className="dashboard-kpi-label">{t("实时吞吐")}</p>
+            <p className="dashboard-kpi-label">{t("Vazão em tempo real")}</p>
             <p className="dashboard-kpi-value">{formatBytesPerSecond(latestIngress + latestEgress)}</p>
             <p className="dashboard-kpi-sub">
-              {t("下载")} {formatBytesPerSecond(latestIngress)} · {t("上传")} {formatBytesPerSecond(latestEgress)}
+              {t("Download")} {formatBytesPerSecond(latestIngress)} · {t("Upload")} {formatBytesPerSecond(latestEgress)}
             </p>
           </div>
         </Card>
@@ -925,10 +925,10 @@ export function DashboardPage() {
             <Gauge size={18} />
           </div>
           <div>
-            <p className="dashboard-kpi-label">{t("实时连接数")}</p>
+            <p className="dashboard-kpi-label">{t("Conexões em tempo real")}</p>
             <p className="dashboard-kpi-value">{formatCount(latestConnections)}</p>
             <p className="dashboard-kpi-sub">
-              {t("入站")} {formatCount(latestValue(connectionsInbound))} · {t("出站")} {formatCount(latestValue(connectionsOutbound))}
+              {t("Entrada")} {formatCount(latestValue(connectionsInbound))} · {t("Outbound")} {formatCount(latestValue(connectionsOutbound))}
             </p>
           </div>
         </Card>
@@ -938,10 +938,10 @@ export function DashboardPage() {
             <Shield size={18} />
           </div>
           <div>
-            <p className="dashboard-kpi-label">{t("节点健康率")}</p>
+            <p className="dashboard-kpi-label">{t("Taxa de saúde das saídas")}</p>
             <p className="dashboard-kpi-value">{formatPercent(nodeHealthRate)}</p>
             <p className="dashboard-kpi-sub">
-              {t("健康")} {formatCount(snapshotNodePool?.healthy_nodes ?? 0)} / {t("总计")} {formatCount(snapshotNodePool?.total_nodes ?? 0)}
+              {t("Saudável")} {formatCount(snapshotNodePool?.healthy_nodes ?? 0)} / {t("Total")} {formatCount(snapshotNodePool?.total_nodes ?? 0)}
             </p>
           </div>
           <Badge className="dashboard-kpi-badge" variant={nodeHealthRate >= 0.75 ? "success" : "warning"}>
@@ -954,9 +954,9 @@ export function DashboardPage() {
             <Layers size={18} />
           </div>
           <div>
-            <p className="dashboard-kpi-label">{t("活跃租约数")}</p>
+            <p className="dashboard-kpi-label">{t("Número de concessões ativas")}</p>
             <p className="dashboard-kpi-value">{formatCount(latestLeases)}</p>
-            <p className="dashboard-kpi-sub">{t("来自所有平台租约总和")}</p>
+            <p className="dashboard-kpi-sub">{t("Soma das concessões de todas as plataformas")}</p>
           </div>
         </Card>
       </div>
@@ -964,8 +964,8 @@ export function DashboardPage() {
       <div className="dashboard-main-grid">
         <Card className="dashboard-panel span-2">
           <div className="dashboard-panel-header">
-            <h3>{t("吞吐趋势")}</h3>
-            <p>{t("实时下载 / 上传速率（B/s）")}</p>
+            <h3>{t("Tendência de vazão")}</h3>
+            <p>{t("Taxa de download / upload em tempo real (B/s)")}</p>
           </div>
           <TrendChart
             labels={throughputLabels}
@@ -974,15 +974,15 @@ export function DashboardPage() {
             aggregationWindowMs={getRangeDurationMs(rangeKey)}
             series={[
               {
-                name: t("下载速率"),
-                tooltipName: t("下载"),
+                name: t("Taxa de download"),
+                tooltipName: t("Download"),
                 values: throughputIngress,
                 color: "#1076ff",
                 fillColor: "rgba(16, 118, 255, 0.14)",
               },
               {
-                name: t("上传速率"),
-                tooltipName: t("上传"),
+                name: t("Taxa de upload"),
+                tooltipName: t("Upload"),
                 values: throughputEgress,
                 color: "#00a17f",
               },
@@ -991,32 +991,32 @@ export function DashboardPage() {
           <div className="dashboard-legend">
             <span>
               <i style={{ background: "#1076ff" }} />
-              {t("下载速率")}
+              {t("Taxa de download")}
             </span>
             <span>
               <i style={{ background: "#00a17f" }} />
-              {t("上传速率")}
+              {t("Taxa de upload")}
             </span>
           </div>
         </Card>
 
         <Card className="dashboard-panel">
           <div className="dashboard-panel-header">
-            <h3>{t("连接峰值")}</h3>
-            <p>{t("实时入站 / 出站连接")}</p>
+            <h3>{t("Picos de conexões")}</h3>
+            <p>{t("Conexões de entrada / saída em tempo real")}</p>
           </div>
           <TrendChart
             labels={connectionsLabels}
             formatYAxisLabel={formatShortNumber}
             series={[
               {
-                name: t("入站连接"),
+                name: t("Conexões de entrada"),
                 values: connectionsInbound,
                 color: "#2467e4",
                 fillColor: "rgba(36, 103, 228, 0.12)",
               },
               {
-                name: t("出站连接"),
+                name: t("Conexões de saída"),
                 values: connectionsOutbound,
                 color: "#f18f01",
               },
@@ -1025,19 +1025,19 @@ export function DashboardPage() {
           <div className="dashboard-legend">
             <span>
               <i style={{ background: "#2467e4" }} />
-              {t("入站连接")}
+              {t("Conexões de entrada")}
             </span>
             <span>
               <i style={{ background: "#f18f01" }} />
-              {t("出站连接")}
+              {t("Conexões de saída")}
             </span>
           </div>
         </Card>
 
         <Card className="dashboard-panel span-2">
           <div className="dashboard-panel-header">
-            <h3>{t("节点延迟分布")}</h3>
-            <p>{t("延迟直方图")}</p>
+            <h3>{t("Distribuição de latência das saídas")}</h3>
+            <p>{t("Histograma de latência")}</p>
           </div>
 
           <Histogram buckets={activeLatencyHistogram} />
@@ -1045,21 +1045,21 @@ export function DashboardPage() {
 
         <Card className="dashboard-panel">
           <div className="dashboard-panel-header">
-            <h3>{t("节点池趋势")}</h3>
-            <p>{t("节点总数 / 健康节点数")}</p>
+            <h3>{t("Tendência do pool de saídas")}</h3>
+            <p>{t("Total de saídas / saídas saudáveis")}</p>
           </div>
           <TrendChart
             labels={nodeLabels}
             formatYAxisLabel={formatShortNumber}
             series={[
               {
-                name: t("节点总数"),
+                name: t("Total de saídas"),
                 values: nodeTotal,
                 color: "#2d63d8",
                 fillColor: "rgba(45, 99, 216, 0.11)",
               },
               {
-                name: t("健康节点数"),
+                name: t("Saídas saudáveis"),
                 values: nodeHealthy,
                 color: "#0c9f68",
               },
@@ -1069,8 +1069,8 @@ export function DashboardPage() {
 
         <Card className="dashboard-panel">
           <div className="dashboard-panel-header">
-            <h3>{t("请求统计")}</h3>
-            <p>{t("总请求数 / 成功请求数")}</p>
+            <h3>{t("Estatísticas de requisições")}</h3>
+            <p>{t("Total de requisições / requisições bem-sucedidas")}</p>
           </div>
           <TrendChart
             labels={requestLabels}
@@ -1078,27 +1078,27 @@ export function DashboardPage() {
             formatYAxisLabel={formatShortNumber}
             series={[
               {
-                name: t("总请求数"),
+                name: t("Total de requisições"),
                 values: requestTotals,
                 color: "#2467e4",
               },
               {
-                name: t("成功请求数"),
+                name: t("Requisições bem-sucedidas"),
                 values: requestSuccesses,
                 color: "#0f9d8b",
               },
             ]}
           />
           <div className="dashboard-summary-inline">
-            <span>{t("总请求")} {formatCount(totalRequests)}</span>
-            <span>{t("成功请求")} {formatCount(successRequests)}</span>
+            <span>{t("Total de requisições")} {formatCount(totalRequests)}</span>
+            <span>{t("Requisições bem-sucedidas")} {formatCount(successRequests)}</span>
           </div>
         </Card>
 
         <Card className="dashboard-panel">
           <div className="dashboard-panel-header">
-            <h3>{t("流量累计")}</h3>
-            <p>{t("窗口内下载 / 上传流量（字节）")}</p>
+            <h3>{t("Tráfego acumulado")}</h3>
+            <p>{t("Tráfego de download / upload na janela (bytes)")}</p>
           </div>
           <TrendChart
             labels={trafficLabels}
@@ -1106,27 +1106,27 @@ export function DashboardPage() {
             formatYAxisLabel={formatShortBytes}
             series={[
               {
-                name: t("下载流量"),
+                name: t("Tráfego de download"),
                 values: trafficIngress,
                 color: "#2068f6",
                 fillColor: "rgba(32, 104, 246, 0.12)",
               },
               {
-                name: t("上传流量"),
+                name: t("Tráfego de upload"),
                 values: trafficEgress,
                 color: "#0f9d8b",
               },
             ]}
           />
           <div className="dashboard-summary-inline">
-            <span>{t("窗口内总流量")} {formatBytes(totalTrafficBytes)}</span>
+            <span>{t("Tráfego total na janela")} {formatBytes(totalTrafficBytes)}</span>
           </div>
         </Card>
 
         <Card className="dashboard-panel">
           <div className="dashboard-panel-header">
-            <h3>{t("探测任务量")}</h3>
-            <p>{t("历史探测总次数")}</p>
+            <h3>{t("Volume de sondagens")}</h3>
+            <p>{t("Total histórico de sondagens")}</p>
           </div>
           <TrendChart
             labels={probeLabels}
@@ -1134,7 +1134,7 @@ export function DashboardPage() {
             formatYAxisLabel={formatShortNumber}
             series={[
               {
-                name: t("探测次数"),
+                name: t("Número de sondagens"),
                 values: probeCounts,
                 color: "#e26a2c",
                 fillColor: "rgba(226, 106, 44, 0.16)",
@@ -1148,7 +1148,7 @@ export function DashboardPage() {
       {isInitialLoading ? (
         <div className="callout callout-warning">
           <Server size={14} />
-          <span>{t("总览看板数据加载中...")}</span>
+          <span>{t("Carregando painel geral...")}</span>
         </div>
       ) : null}
     </section>

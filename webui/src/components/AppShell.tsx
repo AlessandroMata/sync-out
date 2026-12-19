@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   AlertTriangle,
@@ -15,6 +16,8 @@ import {
   Scale,
   Settings,
   Layers,
+  Menu,
+  X,
 } from "lucide-react";
 import { NavLink, Outlet, useNavigate } from "react-router-dom";
 import { motion } from "framer-motion";
@@ -24,7 +27,6 @@ import { apiRequest } from "../lib/api-client";
 import { useAuthStore } from "../features/auth/auth-store";
 import { getEnvConfig } from "../features/systemConfig/api";
 import { useI18n } from "../i18n";
-import { LanguageSwitcher } from "./LanguageSwitcher";
 
 type NavItem = {
   label: string;
@@ -33,21 +35,21 @@ type NavItem = {
 };
 
 const navItems: NavItem[] = [
-  { label: "总览看板", path: "/dashboard", icon: LayoutDashboard },
-  { label: "平台管理", path: "/platforms", icon: Server },
-  { label: "订阅管理", path: "/subscriptions", icon: Rss },
-  { label: "节点池", path: "/nodes", icon: Network },
-  { label: "出口池", path: "/pools", icon: Layers },
-  { label: "接入点", path: "/endpoints", icon: Cable },
-  { label: "Tailscale 机器", path: "/tailscale", icon: Network },
-  { label: "防火墙", path: "/firewall", icon: Shield },
-  { label: "法院", path: "/tribunais", icon: Scale },
-  { label: "事件", path: "/eventos", icon: Logs },
-  { label: "黑名单", path: "/blacklist", icon: ShieldBan },
-  { label: "请求头规则", path: "/rules", icon: Regex },
-  { label: "请求日志", path: "/request-logs", icon: Logs },
-  { label: "资源", path: "/resources", icon: Database },
-  { label: "系统配置", path: "/system-config", icon: Settings },
+  { label: "Painel geral", path: "/dashboard", icon: LayoutDashboard },
+  { label: "Plataformas", path: "/platforms", icon: Server },
+  { label: "Listas de saídas", path: "/subscriptions", icon: Rss },
+  { label: "Pool de saídas", path: "/nodes", icon: Network },
+  { label: "Pools", path: "/pools", icon: Layers },
+  { label: "Pontos de acesso", path: "/endpoints", icon: Cable },
+  { label: "Máquinas Tailscale", path: "/tailscale", icon: Network },
+  { label: "Firewall", path: "/firewall", icon: Shield },
+  { label: "Tribunais", path: "/tribunais", icon: Scale },
+  { label: "Eventos", path: "/eventos", icon: Logs },
+  { label: "Blacklist", path: "/blacklist", icon: ShieldBan },
+  { label: "Regras de cabeçalho", path: "/rules", icon: Regex },
+  { label: "Logs de requisição", path: "/request-logs", icon: Logs },
+  { label: "Recursos", path: "/resources", icon: Database },
+  { label: "Configuração do sistema", path: "/system-config", icon: Settings },
 ];
 
 type SystemInfoResponse = {
@@ -59,6 +61,27 @@ export function AppShell() {
   const clearToken = useAuthStore((state) => state.clearToken);
   const token = useAuthStore((state) => state.token);
   const navigate = useNavigate();
+  const [menuOpen, setMenuOpen] = useState(false);
+
+  // Cards no mobile: copia o texto do <th> para data-label de cada <td>.
+  useEffect(() => {
+    const main = document.querySelector(".main");
+    if (!main) return;
+    const label = () => {
+      main.querySelectorAll("table.data-table").forEach((table) => {
+        const heads = Array.from(table.querySelectorAll("thead th")).map((th) => th.textContent?.trim() ?? "");
+        table.querySelectorAll("tbody tr").forEach((tr) => {
+          Array.from(tr.children).forEach((td, i) => {
+            if (heads[i] && td.getAttribute("data-label") !== heads[i]) td.setAttribute("data-label", heads[i]);
+          });
+        });
+      });
+    };
+    label();
+    const obs = new MutationObserver(label);
+    obs.observe(main, { childList: true, subtree: true });
+    return () => obs.disconnect();
+  }, []);
   const envConfigQuery = useQuery({
     queryKey: ["system-config-env", "shell"],
     queryFn: getEnvConfig,
@@ -75,16 +98,16 @@ export function AppShell() {
   const envConfig = envConfigQuery.data;
   const authWarnings: string[] = [];
   if (envConfig && !envConfig.admin_token_set) {
-    authWarnings.push(t("RESIN_ADMIN_TOKEN 为空，控制面 API 免认证"));
+    authWarnings.push(t("RESIN_ADMIN_TOKEN está vazio; a API do plano de controle não exige autenticação"));
   }
   if (envConfig && !envConfig.proxy_token_set) {
-    authWarnings.push(t("RESIN_PROXY_TOKEN 为空，正/反向代理免认证"));
+    authWarnings.push(t("RESIN_PROXY_TOKEN está vazio; o proxy direto/reverso não exige autenticação"));
   }
   if (envConfig && envConfig.admin_token_set && envConfig.admin_token_weak) {
-    authWarnings.push(t("RESIN_ADMIN_TOKEN 强度较弱，建议更换为更高熵随机令牌"));
+    authWarnings.push(t("RESIN_ADMIN_TOKEN é fraco; use um token aleatório com mais entropia"));
   }
   if (envConfig && envConfig.proxy_token_set && envConfig.proxy_token_weak) {
-    authWarnings.push(t("RESIN_PROXY_TOKEN 强度较弱，建议更换为更高熵随机令牌"));
+    authWarnings.push(t("RESIN_PROXY_TOKEN é fraco; use um token aleatório com mais entropia"));
   }
   const showAuthWarning = authWarnings.length > 0;
 
@@ -95,7 +118,7 @@ export function AppShell() {
 
   return (
     <div className="app-layout">
-      <aside className="sidebar">
+      <aside className={cn("sidebar", menuOpen && "sidebar-open")}>
         <div className="brand">
           <div className="brand-logo" aria-hidden="true">
             <img src={logoSrc} alt="Resin Logo" style={{ width: 20, height: 20 }} />
@@ -109,12 +132,21 @@ export function AppShell() {
                 </span>
               ) : null}
             </div>
-            <p className="brand-subtitle">{t("高性能粘性代理池 · 管理面板")}</p>
+            <p className="brand-subtitle">{t("Pool de proxies fixos de alta performance · Painel de administração")}</p>
           </div>
+          <button
+            type="button"
+            className="nav-toggle"
+            aria-label={t("Menu")}
+            aria-expanded={menuOpen}
+            onClick={() => setMenuOpen((v) => !v)}
+          >
+            {menuOpen ? <X size={20} /> : <Menu size={20} />}
+          </button>
         </div>
 
         <div className="sidebar-main">
-          <nav className="nav-list" aria-label={t("主导航")}>
+          <nav className="nav-list" aria-label={t("Navegação principal")} onClick={() => setMenuOpen(false)}>
             {navItems.map((item) => {
               const Icon = item.icon;
               return (
@@ -136,7 +168,7 @@ export function AppShell() {
             <div className="callout callout-warning sidebar-warning" role="alert">
               <AlertTriangle size={16} />
               <div className="sidebar-warning-copy">
-                <strong>{t("安全警告")}</strong>
+                <strong>{t("Aviso de segurança")}</strong>
                 <div className="sidebar-warning-list">
                   {authWarnings.map((warning) => (
                     <span key={warning}>{warning}</span>
@@ -146,7 +178,7 @@ export function AppShell() {
             </div>
           ) : null}
 
-          {!token ? <p className="sidebar-hint">{t("当前为免认证访问模式")}</p> : null}
+          {!token ? <p className="sidebar-hint">{t("Em execução no modo sem autenticação")}</p> : null}
 
           <div className="sidebar-tools">
             {token ? (
@@ -155,15 +187,14 @@ export function AppShell() {
                 size="sm"
                 className="sidebar-icon-btn"
                 onClick={logout}
-                aria-label={t("退出登录")}
-                title={t("退出登录")}
+                aria-label={t("Sair")}
+                title={t("Sair")}
               >
                 <LogOut size={16} />
               </Button>
             ) : (
               <span className="sidebar-tool-spacer" aria-hidden="true" />
             )}
-            <LanguageSwitcher className="sidebar-locale" compact />
           </div>
         </div>
       </aside>

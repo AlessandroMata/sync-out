@@ -33,7 +33,7 @@ export function NovoTribunalWizard({ onClose, onCreated, notify }: Props) {
   const create = useMutation({
     mutationFn: (body: PatchTribunal & { chave: string }) => createTribunal(body),
     onSuccess: () => {
-      notify("success", t("法院已创建"));
+      notify("success", t("Tribunal criado"));
       onCreated();
       onClose();
     },
@@ -41,14 +41,14 @@ export function NovoTribunalWizard({ onClose, onCreated, notify }: Props) {
   });
 
   const stepError = (): string | null => {
-    if (step === 0 && !CHAVE_RE.test(chave.trim())) return t("键格式应为 <J.TR>:<SISTEMA>（例如 8.05:PJE）");
+    if (step === 0 && !CHAVE_RE.test(chave.trim())) return t("Formato da chave: <J.TR>:<SISTEMA> (ex.: 8.05:PJE)");
     if (step === 2) {
       for (const [key, text] of Object.entries(limites)) {
         const n = Number(text);
-        if (text.trim() !== "" && (!Number.isInteger(n) || n < (key === "vagas_por_ip" ? 1 : 0))) return `${key}: ${t("无效数值")}`;
+        if (text.trim() !== "" && (!Number.isInteger(n) || n < (key === "vagas_por_ip" ? 1 : 0))) return `${key}: Número inválido`;
       }
     }
-    if (step === 3 && !motivo.trim()) return t("必须填写原因");
+    if (step === 3 && !motivo.trim()) return t("O motivo é obrigatório");
     return null;
   };
 
@@ -69,14 +69,14 @@ export function NovoTribunalWizard({ onClose, onCreated, notify }: Props) {
     create.mutate(body);
   };
 
-  const titles = [t("标识"), t("主机"), t("限制"), t("出口类型")];
+  const titles = [t("Identificação"), t("Host"), t("Limites"), t("Tipo de saída")];
 
   return (
     <div className="drawer-overlay" role="dialog" aria-modal="true" onClick={onClose}>
       <Card className="drawer-panel trib-dialog" onClick={(event) => event.stopPropagation()}>
         <div className="drawer-header">
           <div>
-            <h3>{t("新建法院")}</h3>
+            <h3>{t("Novo tribunal")}</h3>
             <p>
               {step + 1}/4 · {titles[step]}
             </p>
@@ -91,11 +91,11 @@ export function NovoTribunalWizard({ onClose, onCreated, notify }: Props) {
         {step === 0 ? (
           <div className="form-grid single-column">
             <div className="row-gap-sm">
-              <label className="field-label">{t("键")}</label>
+              <label className="field-label">{t("Chave")}</label>
               <Input placeholder="8.05:PJE" value={chave} onChange={(event) => setChave(event.target.value)} />
             </div>
             <div className="row-gap-sm">
-              <label className="field-label">{t("名称")}</label>
+              <label className="field-label">{t("Nome")}</label>
               <Input placeholder="TJBA-PJe" value={rotulo} onChange={(event) => setRotulo(event.target.value)} />
             </div>
           </div>
@@ -103,7 +103,7 @@ export function NovoTribunalWizard({ onClose, onCreated, notify }: Props) {
 
         {step === 1 ? (
           <div className="row-gap-sm">
-            <label className="field-label">{t("主机（每行一个）")}</label>
+            <label className="field-label">{t("Hosts (um por linha)")}</label>
             <Textarea rows={5} placeholder="*.tjba.jus.br" value={hosts} onChange={(event) => setHosts(event.target.value)} />
           </div>
         ) : null}
@@ -112,17 +112,17 @@ export function NovoTribunalWizard({ onClose, onCreated, notify }: Props) {
           <div className="form-grid">
             {(
               [
-                ["vagas_por_ip", t("每 IP 名额")],
-                ["teto_diario_por_ip", t("每日上限（0 = 无上限）")],
-                ["descanso_minutos", t("休息（分钟）")],
-                ["intervalo_s", t("间隔（秒）")],
+                ["vagas_por_ip", t("Vagas por IP")],
+                ["teto_diario_por_ip", t("Teto diário (0 = sem teto)")],
+                ["descanso_minutos", t("Descanso (minutos)")],
+                ["intervalo_s", t("Intervalo (segundos)")],
               ] as const
             ).map(([key, label]) => (
               <div key={key} className="row-gap-sm">
                 <label className="field-label">{label}</label>
                 <Input
                   type="number"
-                  placeholder={t("留空 = 继承默认值")}
+                  placeholder={t("Vazio = herda o padrão")}
                   value={limites[key]}
                   onChange={(event) => setLimites((cur) => ({ ...cur, [key]: event.target.value }))}
                 />
@@ -134,7 +134,7 @@ export function NovoTribunalWizard({ onClose, onCreated, notify }: Props) {
         {step === 3 ? (
           <div className="form-grid single-column">
             <div className="row-gap-sm">
-              <label className="field-label">{t("接受类型")}</label>
+              <label className="field-label">{t("Tipos aceitos")}</label>
               <div className="trib-badges">
                 {TIPOS.map((tipo) => (
                   <label key={tipo} className="trib-check">
@@ -147,10 +147,10 @@ export function NovoTribunalWizard({ onClose, onCreated, notify }: Props) {
                   </label>
                 ))}
               </div>
-              <span className="trib-sub">{t("不选 = 任意类型")}</span>
+              <span className="trib-sub">{t("Nenhum selecionado = qualquer tipo")}</span>
             </div>
             <div className="row-gap-sm">
-              <label className="field-label">{t("原因（必填）")}</label>
+              <label className="field-label">{t("Motivo (obrigatório)")}</label>
               <Input value={motivo} onChange={(event) => setMotivo(event.target.value)} />
             </div>
           </div>
@@ -158,10 +158,10 @@ export function NovoTribunalWizard({ onClose, onCreated, notify }: Props) {
 
         <div className="endpoint-toolbar-actions" style={{ marginTop: 16 }}>
           <Button variant="ghost" onClick={step === 0 ? onClose : () => setStep(step - 1)}>
-            {step === 0 ? t("取消") : t("上一步")}
+            {step === 0 ? t("Cancelar") : t("Voltar")}
           </Button>
           <Button onClick={next} disabled={create.isPending}>
-            {step === 3 ? t("创建") : t("下一步")}
+            {step === 3 ? t("Criar") : t("Próximo")}
           </Button>
         </div>
       </Card>

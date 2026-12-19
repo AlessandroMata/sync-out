@@ -1,8 +1,8 @@
+import { cleanIP } from "../../lib/format";
 import { useQuery } from "@tanstack/react-query";
 import { createColumnHelper } from "@tanstack/react-table";
 import { AlertTriangle, Eraser, Info, RefreshCw, Sparkles, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import { Trans } from "react-i18next";
 import { Link } from "react-router-dom";
 import { Badge } from "../../components/ui/Badge";
 import { Button } from "../../components/ui/Button";
@@ -62,11 +62,11 @@ const REQUEST_LOGS_SOCKS_BADGE_CLASS = "request-logs-proxy-badge-socks";
 const PAYLOAD_TABS = ["request", "response"] as const;
 type PayloadTab = (typeof PAYLOAD_TABS)[number];
 const EMPTY_LOGS: RequestLogItem[] = [];
-const BASE64_DECODE_FAILED = "[Base64 解码失败]";
-const UNSUPPORTED_CONTENT_ENCODING_PREFIX = "暂不支持的 Content-Encoding: ";
+const BASE64_DECODE_FAILED = "[Falha ao decodificar Base64]";
+const UNSUPPORTED_CONTENT_ENCODING_PREFIX = "Content-Encoding não suportado: ";
 const CONTENT_ENCODING_DECODE_FAILED_PREFIX = "Content-Encoding=";
-const CONTENT_ENCODING_DECODE_FAILED_SUFFIX = " 解压失败";
-const RELAY_NOT_RECORDED_HINT = "链式代理已启用，但本次请求未能记录线路节点。部分协议或连接建立失败时可能出现此情况。";
+const CONTENT_ENCODING_DECODE_FAILED_SUFFIX = " falha ao descompactar";
+const RELAY_NOT_RECORDED_HINT = "A cadeia de proxies está ativada, mas a retransmissão não foi registrada nesta requisição. Isso pode ocorrer com alguns protocolos ou quando o estabelecimento da conexão falha.";
 
 function LogNodeInfo({ log }: { log: RequestLogItem }) {
   const { t } = useI18n();
@@ -74,34 +74,29 @@ function LogNodeInfo({ log }: { log: RequestLogItem }) {
     <Link
       className="logs-node-name"
       to={`/nodes?tag_keyword=${encodeURIComponent(tag)}`}
-      title={t("在节点池搜索 {{tag}}", { tag })}
+      title={t("Buscar {{tag}} no pool de saídas", { tag })}
       onClick={(event) => event.stopPropagation()}
     >
       {tag}
     </Link>
   ) : (
-    <span className="logs-node-name" title={hash || undefined}>{hash ? hash.slice(0, 12) : "-"}</span>
+    <span className="logs-node-name" title={hash || undefined}>{hash ? hash.slice(0, 12) : "—"}</span>
   );
 
   return (
     <div className="logs-cell-stack">
       <div className="logs-node-path">{renderNode(log.node_tag)}</div>
       <small className="logs-node-egress">
-        <span title={log.egress_ip}>{log.egress_ip || "-"}</span>
+        <span title={log.egress_ip}>{cleanIP(log.egress_ip)}</span>
         {log.chain_proxy ? (
           log.relay_node_tag || log.relay_node_hash ? (
             <span className="logs-relay-via">
-              <Trans
-                i18nKey="（经过 <node/>）"
-                components={{ node: renderNode(log.relay_node_tag, log.relay_node_hash) }}
-              />
+              (via {renderNode(log.relay_node_tag, log.relay_node_hash)})
             </span>
           ) : (
             <span className="logs-relay-unrecorded">
-              <Trans
-                i18nKey="（经过链式代理<info/>）"
-                components={{
-                  info: (
+              (via cadeia de proxies
+              {
                     <span
                       className="logs-relay-info"
                       title={t(RELAY_NOT_RECORDED_HINT)}
@@ -112,9 +107,7 @@ function LogNodeInfo({ log }: { log: RequestLogItem }) {
                     >
                       <Info size={12} aria-hidden="true" />
                     </span>
-                  ),
-                }}
-              />
+              })
             </span>
           )
         ) : null}
@@ -150,7 +143,7 @@ function formatDurationMs(value: number): string {
 
 function formatOptionalDurationMs(value: number | undefined): string {
   if (value === undefined || value === null || value <= 0) {
-    return "-";
+    return "—";
   }
   return formatDurationMs(value);
 }
@@ -253,14 +246,14 @@ function normalizeContentEncoding(token: string): "gzip" | "deflate" | "br" | "z
 function translatePayloadDecodeErrorMessage(rawMessage: string, t: (text: string, options?: Record<string, unknown>) => string): string {
   if (rawMessage.startsWith(UNSUPPORTED_CONTENT_ENCODING_PREFIX)) {
     const token = rawMessage.slice(UNSUPPORTED_CONTENT_ENCODING_PREFIX.length).trim();
-    return t("暂不支持的 Content-Encoding: {{token}}", { token });
+    return t("Content-Encoding não suportado: {{token}}", { token });
   }
 
   if (rawMessage.startsWith(CONTENT_ENCODING_DECODE_FAILED_PREFIX) && rawMessage.endsWith(CONTENT_ENCODING_DECODE_FAILED_SUFFIX)) {
     const token = rawMessage
       .slice(CONTENT_ENCODING_DECODE_FAILED_PREFIX.length, rawMessage.length - CONTENT_ENCODING_DECODE_FAILED_SUFFIX.length)
       .trim();
-    return t("Content-Encoding={{token}} 解压失败", { token });
+    return t("Falha ao descomprimir Content-Encoding={{token}}", { token });
   }
 
   return t(rawMessage);
@@ -268,7 +261,7 @@ function translatePayloadDecodeErrorMessage(rawMessage: string, t: (text: string
 
 async function decompressWithEncoding(bytes: Uint8Array, encoding: "gzip" | "deflate" | "br" | "zstd"): Promise<Uint8Array> {
   if (typeof DecompressionStream === "undefined") {
-    throw new Error("当前浏览器不支持 DecompressionStream，无法自动解压");
+    throw new Error("O navegador atual não suporta DecompressionStream; a descompressão automática está indisponível.");
   }
 
   const stream = new Blob([new Uint8Array(bytes)]).stream().pipeThrough(new DecompressionStream(encoding as never));
@@ -284,12 +277,12 @@ async function decodeContentEncodings(bytes: Uint8Array, encodings: string[]): P
     const token = encodings[i];
     const encoding = normalizeContentEncoding(token);
     if (!encoding) {
-      throw new Error(`暂不支持的 Content-Encoding: ${token}`);
+      throw new Error(`Content-Encoding não suportado: ${token}`);
     }
     try {
       decoded = await decompressWithEncoding(decoded, encoding);
     } catch {
-      throw new Error(`Content-Encoding=${token} 解压失败`);
+      throw new Error(`Content-Encoding=${token} falha ao descompactar`);
     }
   }
 
@@ -361,13 +354,13 @@ function pickDebouncedTextFilters(filters: FilterDraft): DebouncedTextFilters {
 
 function proxyTypeLabel(proxyType: number): string {
   if (proxyType === 1) {
-    return "HTTP 正向代理";
+    return "Proxy HTTP direto";
   }
   if (proxyType === 2) {
-    return "HTTP 反向代理";
+    return "Proxy HTTP reverso";
   }
   if (proxyType === 3) {
-    return "SOCKS5 正向代理";
+    return "Proxy SOCKS5 direto";
   }
   return String(proxyType);
 }
@@ -392,12 +385,12 @@ function dateLocale(): string {
 
 function splitDateTime(input: string): { date: string; time: string } {
   if (!input) {
-    return { date: "-", time: "-" };
+    return { date: "—", time: "—" };
   }
 
   const value = new Date(input);
   if (Number.isNaN(value.getTime())) {
-    return { date: input, time: "-" };
+    return { date: input, time: "—" };
   }
 
   const date = new Intl.DateTimeFormat(dateLocale(), {
@@ -637,8 +630,8 @@ export function RequestLogsPage() {
       if (cancelled) {
         return;
       }
-      const message = error instanceof Error ? translatePayloadDecodeErrorMessage(error.message, t) : t("未知错误");
-      setPayloadData({ headers: "", body: t("[Body 解码失败：{{message}}]", { message }) });
+      const message = error instanceof Error ? translatePayloadDecodeErrorMessage(error.message, t) : t("Erro desconhecido");
+      setPayloadData({ headers: "", body: t("[Falha ao decodificar o corpo: {{message}}]", { message }) });
       setPayloadDecodePending(false);
     });
 
@@ -656,9 +649,9 @@ export function RequestLogsPage() {
 
     let label = "";
     if (proxyType === 1) {
-      label = context === "drawer" ? t("HTTP") : t("正向");
+      label = context === "drawer" ? t("HTTP") : t("Direto");
     } else if (proxyType === 2) {
-      label = t("反向");
+      label = t("Reverso");
     } else {
       label = t("SOCKS5");
     }
@@ -671,7 +664,7 @@ export function RequestLogsPage() {
   const logColumns = useMemo(
     () => [
       col.accessor("ts", {
-        header: t("时间"),
+        header: t("Horário"),
         cell: (info) => {
           const timeParts = splitDateTime(info.getValue());
           return (
@@ -683,31 +676,31 @@ export function RequestLogsPage() {
         },
       }),
       col.accessor("proxy_type", {
-        header: t("代理"),
+        header: t("Proxy"),
         cell: (info) => renderProxyTypeBadge(info.getValue()),
       }),
       col.display({
         id: "platform_account",
-        header: t("平台 / 账号"),
+        header: t("Plataforma / Conta"),
         cell: (info) => {
           const log = info.row.original;
           return (
             <div className="logs-cell-stack">
-              <span>{log.platform_name || "-"}</span>
-              <small>{log.account || "-"}</small>
+              <span>{log.platform_name || "—"}</span>
+              <small>{log.account || "—"}</small>
             </div>
           );
         },
       }),
       col.display({
         id: "target",
-        header: t("目标"),
+        header: t("Destino"),
         cell: (info) => {
           const log = info.row.original;
           return (
             <div className="logs-cell-stack">
-              <span title={log.target_host}>{log.target_host || "-"}</span>
-              <small title={log.target_url}>{log.target_url || "-"}</small>
+              <span title={log.target_host}>{log.target_host || "—"}</span>
+              <small title={log.target_url}>{log.target_url || "—"}</small>
             </div>
           );
         },
@@ -719,32 +712,32 @@ export function RequestLogsPage() {
           const log = info.row.original;
           return (
             <div className="logs-cell-stack">
-              <span>{log.http_method || "-"}</span>
-              <small>{log.http_status || "-"}</small>
+              <span>{log.http_method || "—"}</span>
+              <small>{log.http_status || "—"}</small>
             </div>
           );
         },
       }),
 
       col.accessor("net_ok", {
-        header: t("网络"),
+        header: t("Rede"),
         cell: (info) => (
           <Badge variant={info.getValue() ? "success" : "warning"}>
-            {info.getValue() ? t("成功") : t("失败")}
+            {info.getValue() ? t("Sucesso") : t("Falhou")}
           </Badge>
         ),
       }),
       col.accessor("first_byte_duration_ms", {
-        header: t("首字耗时"),
+        header: t("TTFB"),
         cell: (info) => formatOptionalDurationMs(info.getValue()),
       }),
       col.accessor("duration_ms", {
-        header: t("总耗时"),
+        header: t("Latência total"),
         cell: (info) => formatDurationMs(info.getValue()),
       }),
       col.display({
         id: "traffic",
-        header: t("流量"),
+        header: t("Tráfego"),
         cell: (info) => {
           const log = info.row.original;
           return formatBytes((log.ingress_bytes || 0) + (log.egress_bytes || 0));
@@ -752,7 +745,7 @@ export function RequestLogsPage() {
       }),
       col.display({
         id: "node",
-        header: t("节点"),
+        header: t("Saída"),
         cell: (info) => {
           const log = info.row.original;
           return (
@@ -768,13 +761,13 @@ export function RequestLogsPage() {
     <section className="nodes-page">
       <header className="module-header">
         <div>
-          <h2>{t("请求日志")}</h2>
-          <p className="module-description">{t("按条件检索请求记录，快速定位问题。")}</p>
+          <h2>{t("Logs de requisição")}</h2>
+          <p className="module-description">{t("Filtre os registros de requisição por condições para localizar problemas rapidamente.")}</p>
         </div>
         {!configQuery.isLoading && configQuery.data && (
           <Link to="/system-config" style={{ display: "flex", textDecoration: "none" }}>
             <Badge variant={configQuery.data.request_log_enabled ? "success" : "warning"} style={{ cursor: "pointer", fontSize: "13px", padding: "6px 12px" }}>
-              {configQuery.data.request_log_enabled ? t("当前实时日志记录已开启") : t("当前实时日志记录未开启")}
+              {configQuery.data.request_log_enabled ? t("O registro de requisições em tempo real está ativado") : t("O registro de requisições em tempo real está desativado")}
             </Badge>
           </Link>
         )}
@@ -792,7 +785,7 @@ export function RequestLogsPage() {
             >
               <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: "0.25rem" }}>
                 <label htmlFor="logs-from" style={{ fontSize: "0.75rem", color: "var(--text-secondary)" }}>
-                  {t("开始时间")}
+                  {t("Horário de início")}
                 </label>
                 <Input
                   id="logs-from"
@@ -805,7 +798,7 @@ export function RequestLogsPage() {
 
               <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: "0.25rem" }}>
                 <label htmlFor="logs-to" style={{ fontSize: "0.75rem", color: "var(--text-secondary)" }}>
-                  {t("结束时间")}
+                  {t("Horário de término")}
                 </label>
                 <Input
                   id="logs-to"
@@ -818,7 +811,7 @@ export function RequestLogsPage() {
 
               <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: "0.25rem" }}>
                 <label htmlFor="logs-platform-name" style={{ fontSize: "0.75rem", color: "var(--text-secondary)" }}>
-                  {t("平台")}
+                  {t("Plataforma")}
                 </label>
                 <Input
                   id="logs-platform-name"
@@ -830,7 +823,7 @@ export function RequestLogsPage() {
 
               <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: "0.25rem" }}>
                 <label htmlFor="logs-account" style={{ fontSize: "0.75rem", color: "var(--text-secondary)" }}>
-                  {t("账号")}
+                  {t("Conta")}
                 </label>
                 <Input
                   id="logs-account"
@@ -842,7 +835,7 @@ export function RequestLogsPage() {
 
               <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: "0.25rem" }}>
                 <label htmlFor="logs-target-host" style={{ fontSize: "0.75rem", color: "var(--text-secondary)" }}>
-                  {t("目标主机")}
+                  {t("Host de destino")}
                 </label>
                 <Input
                   id="logs-target-host"
@@ -860,7 +853,7 @@ export function RequestLogsPage() {
             >
               <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: "0.25rem" }}>
                 <label htmlFor="logs-proxy-type" style={{ fontSize: "0.75rem", color: "var(--text-secondary)" }}>
-                  {t("代理类型")}
+                  {t("Tipo de proxy")}
                 </label>
                 <Select
                   id="logs-proxy-type"
@@ -868,16 +861,16 @@ export function RequestLogsPage() {
                   onChange={(event) => updateFilter("proxy_type", event.target.value as ProxyTypeFilter)}
                   style={{ width: "100%", padding: "4px 8px", fontSize: "0.875rem", minHeight: "32px", height: "32px" }}
                 >
-                  <option value="all">{t("全部")}</option>
-                  <option value="1">{t("HTTP 正向代理")}</option>
-                  <option value="2">{t("HTTP 反向代理")}</option>
-                  <option value="3">{t("SOCKS5 正向代理")}</option>
+                  <option value="all">{t("Todos")}</option>
+                  <option value="1">{t("Proxy HTTP direto")}</option>
+                  <option value="2">{t("Proxy HTTP reverso")}</option>
+                  <option value="3">{t("Proxy SOCKS5 direto")}</option>
                 </Select>
               </div>
 
               <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: "0.25rem" }}>
                 <label htmlFor="logs-egress-ip" style={{ fontSize: "0.75rem", color: "var(--text-secondary)" }}>
-                  {t("出口 IP")}
+                  {t("IP de saída")}
                 </label>
                 <Input
                   id="logs-egress-ip"
@@ -889,7 +882,7 @@ export function RequestLogsPage() {
 
               <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: "0.25rem" }}>
                 <label htmlFor="logs-net-ok" style={{ fontSize: "0.75rem", color: "var(--text-secondary)" }}>
-                  {t("网络状态")}
+                  {t("Status da rede")}
                 </label>
                 <Select
                   id="logs-net-ok"
@@ -897,15 +890,15 @@ export function RequestLogsPage() {
                   onChange={(event) => updateFilter("net_ok", event.target.value as BoolFilter)}
                   style={{ width: "100%", padding: "4px 8px", fontSize: "0.875rem", minHeight: "32px", height: "32px" }}
                 >
-                  <option value="all">{t("全部")}</option>
-                  <option value="true">{t("成功")}</option>
-                  <option value="false">{t("失败")}</option>
+                  <option value="all">{t("Todos")}</option>
+                  <option value="true">{t("Sucesso")}</option>
+                  <option value="false">{t("Falhou")}</option>
                 </Select>
               </div>
 
               <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: "0.25rem" }}>
                 <label htmlFor="logs-http-status" style={{ fontSize: "0.75rem", color: "var(--text-secondary)" }}>
-                  {t("HTTP 状态")}
+                  {t("Status HTTP")}
                 </label>
                 <Input
                   id="logs-http-status"
@@ -925,7 +918,7 @@ export function RequestLogsPage() {
                   style={{ minHeight: "32px", height: "32px", padding: "0 0.75rem", display: "flex", alignItems: "center", gap: "0.25rem" }}
                 >
                   <RefreshCw size={14} className={logsQuery.isFetching ? "spin" : undefined} />
-                  {t("刷新")}
+                  {t("Atualizar")}
                 </Button>
                 <Button
                   size="sm"
@@ -934,19 +927,19 @@ export function RequestLogsPage() {
                   style={{ minHeight: "32px", height: "32px", padding: "0 0.75rem", display: "flex", alignItems: "center", gap: "0.25rem" }}
                 >
                   <Eraser size={14} />
-                  {t("重置")}
+                  {t("Redefinir")}
                 </Button>
               </div>
             </div>
           </div>
         </div>
 
-        {rangeInvalid ? <div className="callout callout-warning">{t("时间范围错误：开始时间必须早于结束时间，已暂不应用结束时间筛选。")}</div> : null}
-        {httpStatusInvalid ? <div className="callout callout-warning">{t("HTTP 状态码需为 100-599 的整数，当前输入暂不应用。")}</div> : null}
+        {rangeInvalid ? <div className="callout callout-warning">{t("Intervalo inválido: o horário inicial deve ser anterior ao final; o filtro de horário final está temporariamente ignorado.")}</div> : null}
+        {httpStatusInvalid ? <div className="callout callout-warning">{t("O status HTTP deve ser um inteiro entre 100 e 599; a entrada atual está sendo ignorada.")}</div> : null}
       </Card>
 
       <Card className="nodes-table-card platform-cards-container subscriptions-table-card">
-        {logsQuery.isLoading || isPageTransitioning ? <p className="muted">{t("正在加载日志...")}</p> : null}
+        {logsQuery.isLoading || isPageTransitioning ? <p className="muted">{t("Carregando logs...")}</p> : null}
 
         {logsQuery.isError ? (
           <div className="callout callout-error">
@@ -958,7 +951,7 @@ export function RequestLogsPage() {
         {!logsQuery.isLoading && !isPageTransitioning && !visibleLogs.length ? (
           <div className="empty-box">
             <Sparkles size={16} />
-            <p>{t("没有匹配日志")}</p>
+            <p>{t("Nenhum log corresponde")}</p>
           </div>
         ) : null}
 
@@ -994,17 +987,17 @@ export function RequestLogsPage() {
           className="drawer-overlay"
           role="dialog"
           aria-modal="true"
-          aria-label={t("请求日志详情 {{id}}", { id: detailLog.id })}
+          aria-label={t("Detalhes do log de requisição {{id}}", { id: detailLog.id })}
           onClick={() => setDrawerOpen(false)}
         >
           <Card className="drawer-panel" onClick={(event) => event.stopPropagation()}>
             <div className="drawer-header">
               <div>
-                <h3>{detailLog.target_host || detailLog.account || t("请求日志详情")}</h3>
+                <h3>{detailLog.target_host || detailLog.account || t("Detalhes do log de requisição")}</h3>
                 <p>{detailLog.id}</p>
               </div>
               <div className="drawer-header-actions">
-                <Button variant="ghost" size="sm" aria-label={t("关闭详情面板")} onClick={() => setDrawerOpen(false)}>
+                <Button variant="ghost" size="sm" aria-label={t("Fechar painel de detalhes")} onClick={() => setDrawerOpen(false)}>
                   <X size={16} />
                 </Button>
               </div>
@@ -1013,8 +1006,8 @@ export function RequestLogsPage() {
             <div className="platform-drawer-layout">
               <section className="platform-drawer-section">
                 <div className="platform-drawer-section-head">
-                  <h4>{t("日志摘要")}</h4>
-                  <p>{t("请求时间、协议结果与平台路由信息。")}</p>
+                  <h4>{t("Resumo do log")}</h4>
+                  <p>{t("Horário da requisição, resultado do protocolo e informações de roteamento da plataforma.")}</p>
                 </div>
 
                 {detailQuery.isError ? (
@@ -1026,51 +1019,51 @@ export function RequestLogsPage() {
 
                 <div className="stats-grid">
                   <div>
-                    <span>{t("时间")}</span>
+                    <span>{t("Horário")}</span>
                     <p>{formatDateTime(detailLog.ts)}</p>
                   </div>
                   <div>
-                    <span>{t("代理类型")}</span>
+                    <span>{t("Tipo de proxy")}</span>
                     <p>{renderProxyTypeBadge(detailLog.proxy_type, "drawer")}</p>
                   </div>
                   <div>
                     <span>{t("HTTP")}</span>
                     <p>
-                      {detailLog.http_method || "-"} {detailLog.http_status || "-"}
+                      {detailLog.http_method || "—"} {detailLog.http_status || "—"}
                     </p>
                   </div>
 
                   <div>
-                    <span>{t("首字耗时")}</span>
+                    <span>{t("TTFB")}</span>
                     <p>{formatOptionalDurationMs(detailLog.first_byte_duration_ms)}</p>
                   </div>
                   <div>
-                    <span>{t("总耗时")}</span>
+                    <span>{t("Latência total")}</span>
                     <p>{formatDurationMs(detailLog.duration_ms)}</p>
                   </div>
                   <div>
-                    <span>{t("平台")}</span>
-                    <p>{detailLog.platform_name || "-"}</p>
+                    <span>{t("Plataforma")}</span>
+                    <p>{detailLog.platform_name || "—"}</p>
                   </div>
                   <div>
-                    <span>{t("账号")}</span>
-                    <p>{detailLog.account || "-"}</p>
+                    <span>{t("Conta")}</span>
+                    <p>{detailLog.account || "—"}</p>
                   </div>
                   <div>
-                    <span>{t("出口 IP")}</span>
-                    <p>{detailLog.egress_ip || "-"}</p>
+                    <span>{t("IP de saída")}</span>
+                    <p>{cleanIP(detailLog.egress_ip)}</p>
                   </div>
                   <div>
-                    <span>{t("客户端 IP")}</span>
-                    <p>{detailLog.client_ip || "-"}</p>
+                    <span>{t("IP do cliente")}</span>
+                    <p>{detailLog.client_ip || "—"}</p>
                   </div>
                 </div>
               </section>
 
               <section className="platform-drawer-section">
                 <div className="platform-drawer-section-head">
-                  <h4>{t("诊断")}</h4>
-                  <p>{t("异常排查与连接状态分析。")}</p>
+                  <h4>{t("Diagnóstico")}</h4>
+                  <p>{t("Diagnóstico de anomalias e análise do estado das conexões.")}</p>
                 </div>
                 <div style={{
                   backgroundColor: "var(--surface)",
@@ -1087,19 +1080,19 @@ export function RequestLogsPage() {
                       <tbody>
                         {detailLog.resin_error ? (
                           <tr>
-                            <td style={{ color: "var(--danger)", fontWeight: 600, paddingBottom: "8px", paddingRight: "16px", whiteSpace: "nowrap", verticalAlign: "top", width: "1%" }}>{t("Resin 错误:")}</td>
+                            <td style={{ color: "var(--danger)", fontWeight: 600, paddingBottom: "8px", paddingRight: "16px", whiteSpace: "nowrap", verticalAlign: "top", width: "1%" }}>{t("Erro do Resin:")}</td>
                             <td style={{ color: "var(--text)", paddingBottom: "8px", wordBreak: "break-all", verticalAlign: "top" }}>{detailLog.resin_error}</td>
                           </tr>
                         ) : null}
                         {detailLog.upstream_stage ? (
                           <tr>
-                            <td style={{ color: "var(--warning)", fontWeight: 600, paddingBottom: "8px", paddingRight: "16px", whiteSpace: "nowrap", verticalAlign: "top", width: "1%" }}>{t("失败阶段:")}</td>
+                            <td style={{ color: "var(--warning)", fontWeight: 600, paddingBottom: "8px", paddingRight: "16px", whiteSpace: "nowrap", verticalAlign: "top", width: "1%" }}>{t("Etapa com falha:")}</td>
                             <td style={{ color: "var(--text)", paddingBottom: "8px", wordBreak: "break-all", verticalAlign: "top" }}>{detailLog.upstream_stage}</td>
                           </tr>
                         ) : null}
                         {detailLog.upstream_err_kind ? (
                           <tr>
-                            <td style={{ fontWeight: 600, paddingBottom: "8px", paddingRight: "16px", whiteSpace: "nowrap", verticalAlign: "top", width: "1%" }}>{t("错误类型:")}</td>
+                            <td style={{ fontWeight: 600, paddingBottom: "8px", paddingRight: "16px", whiteSpace: "nowrap", verticalAlign: "top", width: "1%" }}>{t("Tipo de erro:")}</td>
                             <td style={{ color: "var(--text)", paddingBottom: "8px", wordBreak: "break-all", verticalAlign: "top" }}>{detailLog.upstream_err_kind}</td>
                           </tr>
                         ) : null}
@@ -1111,7 +1104,7 @@ export function RequestLogsPage() {
                         ) : null}
                         {detailLog.upstream_err_msg ? (
                           <tr>
-                            <td style={{ fontWeight: 600, paddingBottom: "8px", paddingRight: "16px", whiteSpace: "nowrap", verticalAlign: "top", width: "1%" }}>{t("错误详情:")}</td>
+                            <td style={{ fontWeight: 600, paddingBottom: "8px", paddingRight: "16px", whiteSpace: "nowrap", verticalAlign: "top", width: "1%" }}>{t("Detalhes do erro:")}</td>
                             <td style={{ color: "var(--text)", paddingBottom: "8px", wordBreak: "break-all", verticalAlign: "top" }}>{detailLog.upstream_err_msg}</td>
                           </tr>
                         ) : null}
@@ -1121,7 +1114,7 @@ export function RequestLogsPage() {
                   {!detailLog.resin_error && !detailLog.upstream_stage && !detailLog.upstream_err_kind && !detailLog.upstream_err_msg ? (
                     <div style={{ color: "var(--success)", display: "flex", alignItems: "center", gap: "6px" }}>
                       <span style={{ display: "inline-block", width: "8px", height: "8px", borderRadius: "50%", backgroundColor: "var(--success)" }}></span>
-                      {t("当前请求未产生异常诊断信息")}
+                      {t("Nenhuma informação de diagnóstico foi gerada para esta requisição")}
                     </div>
                   ) : null}
                 </div>
@@ -1129,19 +1122,19 @@ export function RequestLogsPage() {
 
               <section className="platform-drawer-section">
                 <div className="platform-drawer-section-head">
-                  <h4>{t("目标与节点")}</h4>
-                  <p>{t("请求目标与命中节点信息。")}</p>
+                  <h4>{t("Destino e saída")}</h4>
+                  <p>{t("Destino da requisição e informações da saída correspondente.")}</p>
                 </div>
 
                 <div className="stats-grid">
                   <div>
-                    <span>{t("目标地址")}</span>
-                    <p>{detailLog.target_host || "-"}</p>
-                    <code style={{ display: 'block', marginTop: '4px', fontSize: '11px', color: 'var(--text-muted)', wordBreak: 'break-all' }}>{detailLog.target_url || "-"}</code>
+                    <span>{t("Endereço de destino")}</span>
+                    <p>{detailLog.target_host || "—"}</p>
+                    <code style={{ display: 'block', marginTop: '4px', fontSize: '11px', color: 'var(--text-muted)', wordBreak: 'break-all' }}>{detailLog.target_url || "—"}</code>
                   </div>
 
                   <div>
-                    <span>{t("流量")}</span>
+                    <span>{t("Tráfego")}</span>
                     <p>{formatBytes((detailLog.ingress_bytes || 0) + (detailLog.egress_bytes || 0))}</p>
                     <div style={{ display: 'flex', gap: '8px', marginTop: '4px', fontSize: '11px', color: 'var(--text-muted)' }}>
                       <span>↓ {formatBytes(detailLog.ingress_bytes || 0)}</span>
@@ -1150,12 +1143,12 @@ export function RequestLogsPage() {
                   </div>
 
                   <div>
-                    <span>{t("节点")}</span>
+                    <span>{t("Saída")}</span>
                     <LogNodeInfo log={detailLog} />
-                    <code style={{ display: 'block', marginTop: '4px', fontSize: '11px', color: 'var(--text-muted)', wordBreak: 'break-all' }}>{detailLog.node_hash || "-"}</code>
+                    <code style={{ display: 'block', marginTop: '4px', fontSize: '11px', color: 'var(--text-muted)', wordBreak: 'break-all' }}>{detailLog.node_hash || "—"}</code>
                     {detailLog.chain_proxy && detailLog.relay_node_hash ? (
                       <code className="muted" style={{ fontSize: "11px", wordBreak: "break-all" }}>
-                        {t("线路")}：{detailLog.relay_node_hash}
+                        {t("Retransmissão")}: {detailLog.relay_node_hash}
                       </code>
                     ) : null}
                   </div>
@@ -1164,19 +1157,19 @@ export function RequestLogsPage() {
 
               <section className="platform-drawer-section">
                 <div className="platform-drawer-section-head">
-                  <h4>{t("报文内容")}</h4>
-                  <p>{t("查看请求/响应内容。")}</p>
+                  <h4>{t("Conteúdo")}</h4>
+                  <p>{t("Veja o conteúdo de requisição/resposta.")}</p>
                 </div>
 
                 {!detailLog.payload_present ? (
-                  <p className="muted" style={{ fontSize: "13px" }}>{t("该条日志未记录报文内容。")}</p>
+                  <p className="muted" style={{ fontSize: "13px" }}>{t("Este log não registrou conteúdo.")}</p>
                 ) : (
                   <section className="logs-payload-section">
                     <div className="segmented-control logs-payload-tabs">
                       {PAYLOAD_TABS.map((tab) => {
                         const labelMap: Record<PayloadTab, string> = {
-                          request: t("请求"),
-                          response: t("响应"),
+                          request: t("Requisição"),
+                          response: t("Resposta"),
                         };
 
                         const truncated = payloadQuery.data
@@ -1194,7 +1187,7 @@ export function RequestLogsPage() {
                             onClick={() => setPayloadTab(tab)}
                           >
                             <span>{labelMap[tab]}</span>
-                            {truncated ? <Badge variant="warning">{t("已截断")}</Badge> : null}
+                            {truncated ? <Badge variant="warning">{t("Truncado")}</Badge> : null}
                           </button>
                         );
                       })}
@@ -1210,15 +1203,15 @@ export function RequestLogsPage() {
                     {(payloadQuery.isFetching || payloadDecodePending) && !(payloadData.headers || payloadData.body) ? (
                       <div className="callout" style={{ marginTop: "12px", color: "var(--text-secondary)" }}>
                         <RefreshCw size={14} className="spin" />
-                        <span>{t("加载报文内容中...")}</span>
+                        <span>{t("Carregando conteúdo...")}</span>
                       </div>
                     ) : (
                       <>
                         <pre className="logs-payload-box" style={{ minHeight: "auto", border: "1px solid var(--border)", marginBottom: "8px" }}>
-                          {payloadData.headers || t("（空 Headers）")}
+                          {payloadData.headers || t("(cabeçalhos vazios)")}
                         </pre>
                         <pre className="logs-payload-box">
-                          {payloadData.body || t("（空 Body）")}
+                          {payloadData.body || t("(corpo vazio)")}
                         </pre>
                       </>
                     )}

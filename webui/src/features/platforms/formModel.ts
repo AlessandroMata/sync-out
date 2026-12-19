@@ -16,19 +16,19 @@ function containsAny(source: string, chars: string): boolean {
   return false;
 }
 
-export const platformNameRuleHint = "平台名不能包含 .:|/\\@?#%~、空格、Tab、换行、回车，也不能为保留字。";
+export const platformNameRuleHint = "O nome da plataforma não pode conter .:|/\\@?#%~, espaços, tabulações, quebras de linha ou retornos de carro, nem ser um nome reservado.";
 
 export const platformFormSchema = z.object({
   name: z.string().trim()
-    .min(1, "平台名称不能为空")
+    .min(1, "O nome da plataforma não pode estar vazio")
     .refine((value) => !containsAny(value, platformNameForbiddenChars), {
-      message: "平台名称不能包含字符 .:|/\\@?#%~",
+      message: "O nome da plataforma não pode conter os caracteres .:|/\\@?#%~",
     })
     .refine((value) => !containsAny(value, platformNameForbiddenSpacing), {
-      message: "平台名称不能包含空格、Tab、换行、回车",
+      message: "O nome da plataforma não pode conter espaços, tabulações, quebras de linha ou retornos de carro",
     })
     .refine((value) => value.toLowerCase() !== platformNameReserved, {
-      message: "平台名称不能为保留字",
+      message: "O nome da plataforma não pode ser um nome reservado",
     }),
   sticky_ttl: z.string().optional(),
   regex_filters_text: z.string().optional(),
@@ -46,7 +46,7 @@ export const platformFormSchema = z.object({
     ctx.addIssue({
       code: "custom",
       path: ["reverse_proxy_fixed_account_header"],
-      message: "用于提取 Account 的 Headers 不能为空",
+      message: "Os cabeçalhos usados para extrair a Conta não podem estar vazios",
     });
   }
 });

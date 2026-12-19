@@ -9,7 +9,7 @@ import { Switch } from "../../components/ui/Switch";
 import { Textarea } from "../../components/ui/Textarea";
 import { ToastContainer } from "../../components/ui/Toast";
 import { useToast } from "../../hooks/useToast";
-import i18next, { useI18n } from "../../i18n";
+import { t as translate, useI18n } from "../../i18n";
 import { formatApiErrorMessage } from "../../lib/error-message";
 import { getEnvConfig, patchSystemConfig, getSystemConfig, getDefaultSystemConfig } from "./api";
 import type { RuntimeConfig, RuntimeConfigPatch } from "./types";
@@ -53,39 +53,39 @@ const EDITABLE_FIELDS: Array<keyof RuntimeConfig> = [
 ];
 
 const FIELD_LABELS: Record<keyof RuntimeConfig, string> = {
-  request_log_enabled: "启用请求日志",
-  reverse_proxy_log_detail_enabled: "记录详细反代日志",
-  reverse_proxy_log_req_headers_max_bytes: "请求头最大字节数",
-  reverse_proxy_log_req_body_max_bytes: "请求体最大字节数",
-  reverse_proxy_log_resp_headers_max_bytes: "响应头最大字节数",
-  reverse_proxy_log_resp_body_max_bytes: "响应体最大字节数",
-  max_consecutive_failures: "最大连续失败次数",
-  max_latency_test_interval: "节点延迟最大测试间隔",
-  max_authority_latency_test_interval: "权威域名最大测试间隔",
-  max_egress_test_interval: "出口 IP 更新检查间隔",
-  latency_test_url: "延迟测试目标 URL",
-  latency_authorities: "延迟测试权威域名列表",
-  p2c_latency_window: "P2C 延迟衰减窗口",
-  latency_decay_window: "历史延迟衰减窗口",
-  cache_flush_interval: "缓存异步刷盘间隔",
-  cache_flush_dirty_threshold: "缓存刷盘脏阈值",
+  request_log_enabled: "Ativar logs de requisição",
+  reverse_proxy_log_detail_enabled: "Registrar logs detalhados do proxy reverso",
+  reverse_proxy_log_req_headers_max_bytes: "Tamanho máximo dos cabeçalhos da requisição (bytes)",
+  reverse_proxy_log_req_body_max_bytes: "Tamanho máximo do corpo da requisição (bytes)",
+  reverse_proxy_log_resp_headers_max_bytes: "Tamanho máximo dos cabeçalhos da resposta (bytes)",
+  reverse_proxy_log_resp_body_max_bytes: "Tamanho máximo do corpo da resposta (bytes)",
+  max_consecutive_failures: "Máximo de falhas consecutivas",
+  max_latency_test_interval: "Intervalo máximo de sondagem de latência das saídas",
+  max_authority_latency_test_interval: "Intervalo máximo de teste dos domínios de autoridade",
+  max_egress_test_interval: "Intervalo de verificação de atualização do IP de saída",
+  latency_test_url: "URL alvo do teste de latência",
+  latency_authorities: "Lista de domínios de autoridade do teste de latência",
+  p2c_latency_window: "Janela de decaimento de latência do P2C",
+  latency_decay_window: "Janela de decaimento da latência histórica",
+  cache_flush_interval: "Intervalo de descarga assíncrona do cache",
+  cache_flush_dirty_threshold: "Limite de sujeira para descarga do cache",
 };
 
 const ALLOCATION_POLICY_LABELS: Record<string, string> = {
-  BALANCED: "均衡",
-  PREFER_LOW_LATENCY: "优先低延迟",
-  PREFER_IDLE_IP: "优先空闲出口 IP",
+  BALANCED: "Equilibrado",
+  PREFER_LOW_LATENCY: "Priorizar baixa latência",
+  PREFER_IDLE_IP: "Priorizar IP de saída ocioso",
 };
 
 const MISS_ACTION_LABELS: Record<string, string> = {
-  TREAT_AS_EMPTY: "按空账号处理",
-  REJECT: "拒绝代理请求",
+  TREAT_AS_EMPTY: "Tratar como conta vazia",
+  REJECT: "Rejeitar requisições de proxy",
 };
 
 const EMPTY_ACCOUNT_BEHAVIOR_LABELS: Record<string, string> = {
-  RANDOM: "随机路由",
-  FIXED_HEADER: "提取指定请求头作为 Account",
-  ACCOUNT_HEADER_RULE: "按照全局请求头规则提取 Account",
+  RANDOM: "Rotear aleatoriamente",
+  FIXED_HEADER: "Extrair cabeçalhos especificados como Conta",
+  ACCOUNT_HEADER_RULE: "Extrair Conta pelas regras globais de cabeçalho",
 };
 
 function configToForm(config: RuntimeConfig): RuntimeConfigForm {
@@ -110,17 +110,17 @@ function configToForm(config: RuntimeConfig): RuntimeConfigForm {
 }
 
 function requiredFieldLabel(field: string): string {
-  return i18next.t(field);
+  return translate(field);
 }
 
 function parseNonNegativeInt(field: string, raw: string): number {
   const value = raw.trim();
   if (!value) {
-    throw new Error(i18next.t("{{field}} 不能为空", { field: requiredFieldLabel(field) }));
+    throw new Error(translate("{{field}} não pode estar vazio", { field: requiredFieldLabel(field) }));
   }
   const parsed = Number(value);
   if (!Number.isInteger(parsed) || parsed < 0) {
-    throw new Error(i18next.t("{{field}} 必须是非负整数", { field: requiredFieldLabel(field) }));
+    throw new Error(translate("{{field}} deve ser um inteiro não negativo", { field: requiredFieldLabel(field) }));
   }
   return parsed;
 }
@@ -128,7 +128,7 @@ function parseNonNegativeInt(field: string, raw: string): number {
 function parseDurationField(field: string, raw: string): string {
   const value = raw.trim();
   if (!value) {
-    throw new Error(i18next.t("{{field}} 不能为空", { field: requiredFieldLabel(field) }));
+    throw new Error(translate("{{field}} não pode estar vazio", { field: requiredFieldLabel(field) }));
   }
   return value;
 }
@@ -145,41 +145,41 @@ function parseAuthorities(raw: string): string[] {
 function parseForm(form: RuntimeConfigForm): RuntimeConfig {
   const latencyURL = form.latency_test_url.trim();
   if (!latencyURL) {
-    throw new Error("延迟测试目标 URL 不能为空");
+    throw new Error("A URL alvo do teste de latência não pode estar vazia");
   }
   if (!latencyURL.startsWith("http://") && !latencyURL.startsWith("https://")) {
-    throw new Error("延迟测试目标 URL 必须是 http/https 地址");
+    throw new Error("A URL alvo do teste de latência deve ser um endereço http/https");
   }
 
   return {
     request_log_enabled: form.request_log_enabled,
     reverse_proxy_log_detail_enabled: form.reverse_proxy_log_detail_enabled,
     reverse_proxy_log_req_headers_max_bytes: parseNonNegativeInt(
-      "请求头最大字节数",
+      "Tamanho máximo dos cabeçalhos da requisição (bytes)",
       form.reverse_proxy_log_req_headers_max_bytes,
     ),
-    reverse_proxy_log_req_body_max_bytes: parseNonNegativeInt("请求体最大字节数", form.reverse_proxy_log_req_body_max_bytes),
+    reverse_proxy_log_req_body_max_bytes: parseNonNegativeInt("Tamanho máximo do corpo da requisição (bytes)", form.reverse_proxy_log_req_body_max_bytes),
     reverse_proxy_log_resp_headers_max_bytes: parseNonNegativeInt(
-      "响应头最大字节数",
+      "Tamanho máximo dos cabeçalhos da resposta (bytes)",
       form.reverse_proxy_log_resp_headers_max_bytes,
     ),
     reverse_proxy_log_resp_body_max_bytes: parseNonNegativeInt(
-      "响应体最大字节数",
+      "Tamanho máximo do corpo da resposta (bytes)",
       form.reverse_proxy_log_resp_body_max_bytes,
     ),
-    max_consecutive_failures: parseNonNegativeInt("最大连续失败次数", form.max_consecutive_failures),
-    max_latency_test_interval: parseDurationField("节点延迟最大测试间隔", form.max_latency_test_interval),
+    max_consecutive_failures: parseNonNegativeInt("Máximo de falhas consecutivas", form.max_consecutive_failures),
+    max_latency_test_interval: parseDurationField("Intervalo máximo de sondagem de latência das saídas", form.max_latency_test_interval),
     max_authority_latency_test_interval: parseDurationField(
-      "权威域名最大测试间隔",
+      "Intervalo máximo de teste dos domínios de autoridade",
       form.max_authority_latency_test_interval,
     ),
-    max_egress_test_interval: parseDurationField("出口 IP 更新检查间隔", form.max_egress_test_interval),
+    max_egress_test_interval: parseDurationField("Intervalo de verificação de atualização do IP de saída", form.max_egress_test_interval),
     latency_test_url: latencyURL,
     latency_authorities: parseAuthorities(form.latency_authorities_raw),
-    p2c_latency_window: parseDurationField("P2C 延迟衰减窗口", form.p2c_latency_window),
-    latency_decay_window: parseDurationField("历史延迟衰减窗口", form.latency_decay_window),
-    cache_flush_interval: parseDurationField("缓存异步刷盘间隔", form.cache_flush_interval),
-    cache_flush_dirty_threshold: parseNonNegativeInt("缓存刷盘脏阈值", form.cache_flush_dirty_threshold),
+    p2c_latency_window: parseDurationField("Janela de decaimento de latência do P2C", form.p2c_latency_window),
+    latency_decay_window: parseDurationField("Janela de decaimento da latência histórica", form.latency_decay_window),
+    cache_flush_interval: parseDurationField("Intervalo de descarga assíncrona do cache", form.cache_flush_interval),
+    cache_flush_dirty_threshold: parseNonNegativeInt("Limite de sujeira para descarga do cache", form.cache_flush_dirty_threshold),
   };
 }
 
@@ -291,14 +291,14 @@ export function SystemConfigPage() {
   const saveMutation = useMutation({
     mutationFn: async () => {
       if (!baseline || !form) {
-        throw new Error("配置尚未加载完成");
+        throw new Error("A configuração ainda não foi totalmente carregada");
       }
       let patchToSend: RuntimeConfigPatch;
       if (customPatchText !== null) {
         try {
           patchToSend = JSON.parse(customPatchText);
         } catch {
-          throw new Error("手动编辑的 JSON 格式有误，请检查");
+          throw new Error("O JSON editado manualmente está com formato inválido. Verifique.");
         }
       } else {
         const parsed = parseForm(form);
@@ -307,7 +307,7 @@ export function SystemConfigPage() {
 
       const changedCount = Object.keys(patchToSend).length;
       if (!changedCount) {
-        throw new Error("没有可提交的变更");
+        throw new Error("Nenhuma alteração para enviar");
       }
       const updated = await patchSystemConfig(patchToSend);
       return { updated, changedCount };
@@ -316,7 +316,7 @@ export function SystemConfigPage() {
       queryClient.setQueryData(["system-config"], updated);
       setDraftForm(null);
       setCustomPatchText(null);
-      showToast("success", t("配置已更新（{{count}} 项变更）", { count: changedCount }));
+      showToast("success", t("Configuração atualizada ({{count}} alterações)", { count: changedCount }));
     },
     onError: (error) => {
       showToast("error", formatApiErrorMessage(error, t));
@@ -335,7 +335,7 @@ export function SystemConfigPage() {
 
   const handleRestoreDefault = (key: keyof RuntimeConfigForm) => {
     if (!defaultBaseline || !baseline) {
-      showToast("error", "默认配置尚未加载");
+      showToast("error", "A configuração padrão ainda não foi carregada");
       return;
     }
 
@@ -351,15 +351,15 @@ export function SystemConfigPage() {
   const renderRestoreButton = (fieldKey: keyof RuntimeConfigForm) => {
     const displayVal = defaultBaseline ? (() => {
       const val = configToForm(defaultBaseline)[fieldKey];
-      if (typeof val === "boolean") return val ? t("开启") : t("关闭");
-      if (val === "") return t("空");
+      if (typeof val === "boolean") return val ? t("Ligado") : t("Fechar");
+      if (val === "") return t("Vazio");
       return String(val);
     })() : "";
 
     return (
       <button
         type="button"
-        title={displayVal ? t("恢复为默认值: {{value}}", { value: displayVal }) : t("恢复为默认值")}
+        title={displayVal ? t("Restaurar padrão: {{value}}", { value: displayVal }) : t("Restaurar padrão")}
         onClick={() => handleRestoreDefault(fieldKey)}
         style={{
           background: "transparent",
@@ -389,7 +389,7 @@ export function SystemConfigPage() {
 
   const reloadFromServer = async () => {
     if (hasUnsavedChanges) {
-      const confirmed = window.confirm(t("当前有未保存变更，确认丢弃并重新加载运行时配置？"));
+      const confirmed = window.confirm(t("Há alterações não salvas. Descartar e recarregar a configuração de runtime?"));
       if (!confirmed) {
         return;
       }
@@ -399,7 +399,7 @@ export function SystemConfigPage() {
     setCustomPatchText(null);
     const result = await configQuery.refetch();
     if (result.data) {
-      showToast("success", t("已加载最新运行时配置"));
+      showToast("success", t("Configuração de runtime mais recente carregada"));
     }
   };
 
@@ -419,8 +419,8 @@ export function SystemConfigPage() {
     <section className="syscfg-page">
       <header className="module-header">
         <div>
-          <h2>{t("系统配置")}</h2>
-          <p className="module-description">{t("按需调整系统参数，保存后立即生效。")}</p>
+          <h2>{t("Configuração do sistema")}</h2>
+          <p className="module-description">{t("Ajuste os parâmetros do sistema conforme necessário; as alterações entram em vigor logo após salvar.")}</p>
         </div>
       </header>
 
@@ -428,7 +428,7 @@ export function SystemConfigPage() {
 
       {!form ? (
         <Card className="syscfg-form-card platform-directory-card">
-          {(configQuery.isLoading || envConfigQuery.isLoading) ? <p className="muted">{t("正在加载配置...")}</p> : null}
+          {(configQuery.isLoading || envConfigQuery.isLoading) ? <p className="muted">{t("Carregando configuração...")}</p> : null}
           {configQuery.isError ? (
             <div className="callout callout-error">
               <AlertTriangle size={14} />
@@ -438,7 +438,7 @@ export function SystemConfigPage() {
           {envConfigQuery.isError ? (
             <div className="callout callout-error">
               <AlertTriangle size={14} />
-              <span>{t("静态配置加载失败")}: {formatApiErrorMessage(envConfigQuery.error, t)}</span>
+              <span>{t("Falha ao carregar a configuração estática")}: {formatApiErrorMessage(envConfigQuery.error, t)}</span>
             </div>
           ) : null}
         </Card>
@@ -448,22 +448,22 @@ export function SystemConfigPage() {
             <Card className="syscfg-form-card platform-directory-card">
               <div className="detail-header">
                 <div>
-                  <h3>{t("运行时配置")}</h3>
-                  <p>{t("按分类查看和修改设置，可随时撤销未保存更改。")}</p>
+                  <h3>{t("Configuração de runtime")}</h3>
+                  <p>{t("Veja e altere as configurações por categoria. Alterações não salvas podem ser revertidas a qualquer momento.")}</p>
                 </div>
                 <Button variant="secondary" size="sm" onClick={() => void reloadFromServer()} disabled={configQuery.isFetching}>
                   <RefreshCw size={16} className={configQuery.isFetching ? "spin" : undefined} />
-                  {t("刷新")}
+                  {t("Atualizar")}
                 </Button>
               </div>
 
               <section className="syscfg-section">
-                <h4>{t("基础与健康检查")}</h4>
+                <h4>{t("Básico e verificações de saúde")}</h4>
                 <div className="form-grid">
                   <div className="field-group">
                     <div style={{ display: "flex", alignItems: "center" }}>
                       <label className="field-label" htmlFor="sys-max-fail" style={{ margin: 0 }}>
-                        {t("最大连续失败次数")}
+                        {t("Máximo de falhas consecutivas")}
                       </label>
                       {renderRestoreButton("max_consecutive_failures")}
                     </div>
@@ -479,11 +479,11 @@ export function SystemConfigPage() {
               </section>
 
               <section className="syscfg-section">
-                <h4>{t("请求日志")}</h4>
+                <h4>{t("Logs de requisição")}</h4>
                 <div className="syscfg-checkbox-grid" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "16px" }}>
                   <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", background: "var(--surface-sunken, rgba(0,0,0,0.02))", padding: "12px 16px", borderRadius: "8px", border: "1px solid var(--border)" }}>
                     <div style={{ display: "flex", alignItems: "center" }}>
-                      <span className="field-label" style={{ margin: 0, fontWeight: 500 }}>{t("启用请求日志")}</span>
+                      <span className="field-label" style={{ margin: 0, fontWeight: 500 }}>{t("Ativar logs de requisição")}</span>
                       {renderRestoreButton("request_log_enabled")}
                     </div>
                     <Switch
@@ -493,7 +493,7 @@ export function SystemConfigPage() {
                   </div>
                   <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", background: "var(--surface-sunken, rgba(0,0,0,0.02))", padding: "12px 16px", borderRadius: "8px", border: "1px solid var(--border)" }}>
                     <div style={{ display: "flex", alignItems: "center" }}>
-                      <span className="field-label" style={{ margin: 0, fontWeight: 500 }}>{t("记录详细反代日志")}</span>
+                      <span className="field-label" style={{ margin: 0, fontWeight: 500 }}>{t("Registrar logs detalhados do proxy reverso")}</span>
                       {renderRestoreButton("reverse_proxy_log_detail_enabled")}
                     </div>
                     <Switch
@@ -507,7 +507,7 @@ export function SystemConfigPage() {
                   <div className="field-group">
                     <div style={{ display: "flex", alignItems: "center" }}>
                       <label className="field-label" htmlFor="sys-req-h-max" style={{ margin: 0 }}>
-                        {t("请求头最大字节数")}
+                        {t("Tamanho máximo dos cabeçalhos da requisição (bytes)")}
                       </label>
                       {renderRestoreButton("reverse_proxy_log_req_headers_max_bytes")}
                     </div>
@@ -523,7 +523,7 @@ export function SystemConfigPage() {
                   <div className="field-group">
                     <div style={{ display: "flex", alignItems: "center" }}>
                       <label className="field-label" htmlFor="sys-req-b-max" style={{ margin: 0 }}>
-                        {t("请求体最大字节数")}
+                        {t("Tamanho máximo do corpo da requisição (bytes)")}
                       </label>
                       {renderRestoreButton("reverse_proxy_log_req_body_max_bytes")}
                     </div>
@@ -539,7 +539,7 @@ export function SystemConfigPage() {
                   <div className="field-group">
                     <div style={{ display: "flex", alignItems: "center" }}>
                       <label className="field-label" htmlFor="sys-resp-h-max" style={{ margin: 0 }}>
-                        {t("响应头最大字节数")}
+                        {t("Tamanho máximo dos cabeçalhos da resposta (bytes)")}
                       </label>
                       {renderRestoreButton("reverse_proxy_log_resp_headers_max_bytes")}
                     </div>
@@ -555,7 +555,7 @@ export function SystemConfigPage() {
                   <div className="field-group">
                     <div style={{ display: "flex", alignItems: "center" }}>
                       <label className="field-label" htmlFor="sys-resp-b-max" style={{ margin: 0 }}>
-                        {t("响应体最大字节数")}
+                        {t("Tamanho máximo do corpo da resposta (bytes)")}
                       </label>
                       {renderRestoreButton("reverse_proxy_log_resp_body_max_bytes")}
                     </div>
@@ -571,12 +571,12 @@ export function SystemConfigPage() {
               </section>
 
               <section className="syscfg-section">
-                <h4>{t("探测与路由")}</h4>
+                <h4>{t("Sondagem e roteamento")}</h4>
                 <div className="form-grid">
                   <div className="field-group field-span-2">
                     <div style={{ display: "flex", alignItems: "center" }}>
                       <label className="field-label" htmlFor="sys-latency-url" style={{ margin: 0 }}>
-                        {t("延迟测试目标 URL")}
+                        {t("URL alvo do teste de latência")}
                       </label>
                       {renderRestoreButton("latency_test_url")}
                     </div>
@@ -590,7 +590,7 @@ export function SystemConfigPage() {
                   <div className="field-group">
                     <div style={{ display: "flex", alignItems: "center" }}>
                       <label className="field-label" htmlFor="sys-max-latency-int" style={{ margin: 0 }}>
-                        {t("节点延迟最大测试间隔")}
+                        {t("Intervalo máximo de sondagem de latência das saídas")}
                       </label>
                       {renderRestoreButton("max_latency_test_interval")}
                     </div>
@@ -604,7 +604,7 @@ export function SystemConfigPage() {
                   <div className="field-group">
                     <div style={{ display: "flex", alignItems: "center" }}>
                       <label className="field-label" htmlFor="sys-max-auth-latency-int" style={{ margin: 0 }}>
-                        {t("权威域名最大测试间隔")}
+                        {t("Intervalo máximo de teste dos domínios de autoridade")}
                       </label>
                       {renderRestoreButton("max_authority_latency_test_interval")}
                     </div>
@@ -618,7 +618,7 @@ export function SystemConfigPage() {
                   <div className="field-group">
                     <div style={{ display: "flex", alignItems: "center" }}>
                       <label className="field-label" htmlFor="sys-max-egress-int" style={{ margin: 0 }}>
-                        {t("出口 IP 更新检查间隔")}
+                        {t("Intervalo de verificação de atualização do IP de saída")}
                       </label>
                       {renderRestoreButton("max_egress_test_interval")}
                     </div>
@@ -632,7 +632,7 @@ export function SystemConfigPage() {
                   <div className="field-group">
                     <div style={{ display: "flex", alignItems: "center" }}>
                       <label className="field-label" htmlFor="sys-p2c-window" style={{ margin: 0 }}>
-                        {t("P2C 延迟衰减窗口")}
+                        {t("Janela de decaimento de latência do P2C")}
                       </label>
                       {renderRestoreButton("p2c_latency_window")}
                     </div>
@@ -646,7 +646,7 @@ export function SystemConfigPage() {
                   <div className="field-group">
                     <div style={{ display: "flex", alignItems: "center" }}>
                       <label className="field-label" htmlFor="sys-decay-window" style={{ margin: 0 }}>
-                        {t("历史延迟衰减窗口")}
+                        {t("Janela de decaimento da latência histórica")}
                       </label>
                       {renderRestoreButton("latency_decay_window")}
                     </div>
@@ -660,7 +660,7 @@ export function SystemConfigPage() {
                   <div className="field-group field-span-2">
                     <div style={{ display: "flex", alignItems: "center" }}>
                       <label className="field-label" htmlFor="sys-latency-authorities" style={{ margin: 0 }}>
-                        {t("延迟测试权威域名列表")}
+                        {t("Lista de domínios de autoridade do teste de latência")}
                       </label>
                       {renderRestoreButton("latency_authorities_raw")}
                     </div>
@@ -676,12 +676,12 @@ export function SystemConfigPage() {
               </section>
 
               <section className="syscfg-section">
-                <h4>{t("持久化策略")}</h4>
+                <h4>{t("Política de persistência")}</h4>
                 <div className="form-grid">
                   <div className="field-group">
                     <div style={{ display: "flex", alignItems: "center" }}>
                       <label className="field-label" htmlFor="sys-cache-flush-int" style={{ margin: 0 }}>
-                        {t("缓存异步刷盘间隔")}
+                        {t("Intervalo de descarga assíncrona do cache")}
                       </label>
                       {renderRestoreButton("cache_flush_interval")}
                     </div>
@@ -695,7 +695,7 @@ export function SystemConfigPage() {
                   <div className="field-group">
                     <div style={{ display: "flex", alignItems: "center" }}>
                       <label className="field-label" htmlFor="sys-cache-threshold" style={{ margin: 0 }}>
-                        {t("缓存刷盘脏阈值")}
+                        {t("Limite de sujeira para descarga do cache")}
                       </label>
                       {renderRestoreButton("cache_flush_dirty_threshold")}
                     </div>
@@ -716,126 +716,126 @@ export function SystemConfigPage() {
               <Card className="syscfg-form-card platform-directory-card syscfg-static-card">
                 <div className="detail-header">
                   <div>
-                    <h3>{t("静态配置")}</h3>
-                    <p>{t("来自环境变量和启动参数的只读配置。")}</p>
+                    <h3>{t("Configuração estática")}</h3>
+                    <p>{t("Configuração somente leitura vinda de variáveis de ambiente e parâmetros de inicialização.")}</p>
                   </div>
                   <Button
                     variant="secondary"
                     size="sm"
                     onClick={async () => {
                       const result = await envConfigQuery.refetch();
-                      if (result.data) showToast("success", t("已加载最新静态配置"));
+                      if (result.data) showToast("success", t("Configuração estática mais recente carregada"));
                     }}
                     disabled={envConfigQuery.isFetching}
                   >
                     <RefreshCw size={16} className={envConfigQuery.isFetching ? "spin" : undefined} />
-                    {t("刷新")}
+                    {t("Atualizar")}
                   </Button>
                 </div>
 
                 <section className="syscfg-section">
-                  <h4>{t("目录与端口")}</h4>
+                  <h4>{t("Diretórios e portas")}</h4>
                   <div className="form-grid">
                     <div className="field-group">
-                      <label className="field-label" style={{ margin: 0 }}>{t("数据缓存目录")}</label>
+                      <label className="field-label" style={{ margin: 0 }}>{t("Diretório de cache de dados")}</label>
                       <Input readOnly disabled value={envBaseline.cache_dir} />
                     </div>
                     <div className="field-group">
-                      <label className="field-label" style={{ margin: 0 }}>{t("状态存储目录")}</label>
+                      <label className="field-label" style={{ margin: 0 }}>{t("Diretório de armazenamento de estado")}</label>
                       <Input readOnly disabled value={envBaseline.state_dir} />
                     </div>
                     <div className="field-group">
-                      <label className="field-label" style={{ margin: 0 }}>{t("日志保留目录")}</label>
+                      <label className="field-label" style={{ margin: 0 }}>{t("Diretório de retenção de logs")}</label>
                       <Input readOnly disabled value={envBaseline.log_dir} />
                     </div>
                     <div className="field-group">
-                      <label className="field-label" style={{ margin: 0 }}>{t("统一监听地址")}</label>
+                      <label className="field-label" style={{ margin: 0 }}>{t("Endereço de escuta unificado")}</label>
                       <Input readOnly disabled value={envBaseline.listen_address} />
                     </div>
                     <div className="field-group">
-                      <label className="field-label" style={{ margin: 0 }}>{t("统一服务端口")}</label>
+                      <label className="field-label" style={{ margin: 0 }}>{t("Porta de serviço unificada")}</label>
                       <Input readOnly disabled value={String(envBaseline.resin_port)} />
                     </div>
                   </div>
                 </section>
 
                 <section className="syscfg-section">
-                  <h4>{t("全局限额与性能调优")}</h4>
+                  <h4>{t("Limites globais e ajuste de desempenho")}</h4>
                   <div className="form-grid">
                     <div className="field-group">
-                      <label className="field-label" style={{ margin: 0 }}>{t("控制面最大请求体")}</label>
+                      <label className="field-label" style={{ margin: 0 }}>{t("Tamanho máximo do corpo do plano de controle")}</label>
                       <Input readOnly disabled value={String(envBaseline.api_max_body_bytes)} />
                     </div>
                     <div className="field-group">
-                      <label className="field-label" style={{ margin: 0 }}>{t("最大延迟表条目数")}</label>
+                      <label className="field-label" style={{ margin: 0 }}>{t("Máximo de entradas na tabela de latência")}</label>
                       <Input readOnly disabled value={String(envBaseline.max_latency_table_entries)} />
                     </div>
                     <div className="field-group">
-                      <label className="field-label" style={{ margin: 0 }}>{t("节点拨测并发数")}</label>
+                      <label className="field-label" style={{ margin: 0 }}>{t("Concorrência de sondagem das saídas")}</label>
                       <Input readOnly disabled value={String(envBaseline.probe_concurrency)} />
                     </div>
                     <div className="field-group">
-                      <label className="field-label" style={{ margin: 0 }}>{t("拨测超时时间")}</label>
+                      <label className="field-label" style={{ margin: 0 }}>{t("Tempo limite de sondagem")}</label>
                       <Input readOnly disabled value={envBaseline.probe_timeout} />
                     </div>
                     <div className="field-group">
-                      <label className="field-label" style={{ margin: 0 }}>{t("资源获取超时时间")}</label>
+                      <label className="field-label" style={{ margin: 0 }}>{t("Tempo limite para buscar recursos")}</label>
                       <Input readOnly disabled value={envBaseline.resource_fetch_timeout} />
                     </div>
                     <div className="field-group field-span-2">
-                      <label className="field-label" style={{ margin: 0 }}>{t("节点 DNS 上游")}</label>
+                      <label className="field-label" style={{ margin: 0 }}>{t("Upstreams DNS das saídas")}</label>
                       <Textarea
                         readOnly
                         disabled
                         rows={3}
-                        value={envBaseline.node_dns_upstreams?.join("\n") || t("无")}
+                        value={envBaseline.node_dns_upstreams?.join("\n") || t("Nenhum")}
                       />
                     </div>
                     <div className="field-group">
-                      <label className="field-label" style={{ margin: 0 }}>{t("GeoIP 更新计划")}</label>
+                      <label className="field-label" style={{ margin: 0 }}>{t("Agendamento de atualização do GeoIP")}</label>
                       <Input readOnly disabled value={envBaseline.geoip_update_schedule} />
                     </div>
                     <div className="field-group">
-                      <label className="field-label" style={{ margin: 0 }}>{t("代理传输最大空闲连接")}</label>
+                      <label className="field-label" style={{ margin: 0 }}>{t("Máximo de conexões ociosas do transporte do proxy")}</label>
                       <Input readOnly disabled value={String(envBaseline.proxy_transport_max_idle_conns)} />
                     </div>
                     <div className="field-group">
-                      <label className="field-label" style={{ margin: 0 }}>{t("单主机最大空闲连接")}</label>
+                      <label className="field-label" style={{ margin: 0 }}>{t("Máximo de conexões ociosas por host")}</label>
                       <Input readOnly disabled value={String(envBaseline.proxy_transport_max_idle_conns_per_host)} />
                     </div>
                     <div className="field-group">
-                      <label className="field-label" style={{ margin: 0 }}>{t("空闲连接超时时间")}</label>
+                      <label className="field-label" style={{ margin: 0 }}>{t("Tempo limite de conexão ociosa")}</label>
                       <Input readOnly disabled value={envBaseline.proxy_transport_idle_conn_timeout} />
                     </div>
                     <div className="field-group field-span-2">
-                      <label className="field-label" style={{ margin: 0 }}>{t("代理直连目标")}</label>
+                      <label className="field-label" style={{ margin: 0 }}>{t("Destinos diretos do proxy")}</label>
                       <Textarea
                         readOnly
                         disabled
                         rows={3}
-                        value={envBaseline.proxy_bypass_rules?.join("\n") || t("无")}
+                        value={envBaseline.proxy_bypass_rules?.join("\n") || t("Nenhum")}
                       />
                     </div>
                   </div>
                 </section>
 
                 <section className="syscfg-section">
-                  <h4>{t("默认平台回退规则")}</h4>
+                  <h4>{t("Regra padrão de fallback da plataforma")}</h4>
                   <div className="form-grid">
                     <div className="field-group">
-                      <label className="field-label" style={{ margin: 0 }}>{t("默认粘性会话 TTL")}</label>
+                      <label className="field-label" style={{ margin: 0 }}>{t("TTL padrão da sessão fixa")}</label>
                       <Input readOnly disabled value={envBaseline.default_platform_sticky_ttl} />
                     </div>
                     <div className="field-group">
-                      <label className="field-label" style={{ margin: 0 }}>{t("默认节点分配策略")}</label>
+                      <label className="field-label" style={{ margin: 0 }}>{t("Política padrão de alocação de saídas")}</label>
                       <Input readOnly disabled value={t(displayAllocationPolicy(envBaseline.default_platform_allocation_policy))} />
                     </div>
                     <div className="field-group">
-                      <label className="field-label" style={{ margin: 0 }}>{t("默认反代不匹配行为")}</label>
+                      <label className="field-label" style={{ margin: 0 }}>{t("Comportamento padrão de não correspondência do proxy reverso")}</label>
                       <Input readOnly disabled value={t(displayMissAction(envBaseline.default_platform_reverse_proxy_miss_action))} />
                     </div>
                     <div className="field-group">
-                      <label className="field-label" style={{ margin: 0 }}>{t("默认反代空账号行为")}</label>
+                      <label className="field-label" style={{ margin: 0 }}>{t("Comportamento padrão de conta vazia do proxy reverso")}</label>
                       <Input
                         readOnly
                         disabled
@@ -843,102 +843,102 @@ export function SystemConfigPage() {
                       />
                     </div>
                     <div className="field-group">
-                      <label className="field-label" style={{ margin: 0 }}>{t("默认反代固定账号 Header 列表")}</label>
+                      <label className="field-label" style={{ margin: 0 }}>{t("Lista padrão de cabeçalhos de conta fixa do proxy reverso")}</label>
                       <Textarea
                         readOnly
                         disabled
                         rows={3}
-                        value={envBaseline.default_platform_reverse_proxy_fixed_account_header || t("无")}
+                        value={envBaseline.default_platform_reverse_proxy_fixed_account_header || t("Nenhum")}
                       />
                     </div>
                     <div className="field-group field-span-2">
-                      <label className="field-label" style={{ margin: 0 }}>{t("默认正则黑名单")}</label>
-                      <Textarea readOnly disabled rows={3} value={envBaseline.default_platform_regex_filters?.join("\n") || t("无")} />
+                      <label className="field-label" style={{ margin: 0 }}>{t("Lista negra regex padrão")}</label>
+                      <Textarea readOnly disabled rows={3} value={envBaseline.default_platform_regex_filters?.join("\n") || t("Nenhum")} />
                     </div>
                     <div className="field-group field-span-2">
-                      <label className="field-label" style={{ margin: 0 }}>{t("默认地区黑名单")}</label>
-                      <Textarea readOnly disabled rows={2} value={envBaseline.default_platform_region_filters?.join(",") || t("无")} />
+                      <label className="field-label" style={{ margin: 0 }}>{t("Lista negra de regiões padrão")}</label>
+                      <Textarea readOnly disabled rows={2} value={envBaseline.default_platform_region_filters?.join(",") || t("Nenhum")} />
                     </div>
                   </div>
                 </section>
 
                 <section className="syscfg-section">
-                  <h4>{t("请求日志落库")}</h4>
+                  <h4>{t("Logs de requisição persistidos")}</h4>
                   <div className="form-grid">
                     <div className="field-group">
-                      <label className="field-label" style={{ margin: 0 }}>{t("队列大小")}</label>
+                      <label className="field-label" style={{ margin: 0 }}>{t("Tamanho da fila")}</label>
                       <Input readOnly disabled value={String(envBaseline.request_log_queue_size)} />
                     </div>
                     <div className="field-group">
-                      <label className="field-label" style={{ margin: 0 }}>{t("落盘批大小")}</label>
+                      <label className="field-label" style={{ margin: 0 }}>{t("Tamanho do lote de gravação")}</label>
                       <Input readOnly disabled value={String(envBaseline.request_log_queue_flush_batch_size)} />
                     </div>
                     <div className="field-group">
-                      <label className="field-label" style={{ margin: 0 }}>{t("落盘间隔")}</label>
+                      <label className="field-label" style={{ margin: 0 }}>{t("Intervalo de gravação em disco")}</label>
                       <Input readOnly disabled value={envBaseline.request_log_queue_flush_interval} />
                     </div>
                     <div className="field-group">
-                      <label className="field-label" style={{ margin: 0 }}>{t("数据库保留阈值")}</label>
+                      <label className="field-label" style={{ margin: 0 }}>{t("Limite de retenção do banco de dados")}</label>
                       <Input readOnly disabled value={envBaseline.request_log_db_max_mb + " MB"} />
                     </div>
                     <div className="field-group">
-                      <label className="field-label" style={{ margin: 0 }}>{t("数据库旧分片保留数")}</label>
+                      <label className="field-label" style={{ margin: 0 }}>{t("Número de shards antigos do banco mantidos")}</label>
                       <Input readOnly disabled value={String(envBaseline.request_log_db_retain_count)} />
                     </div>
                   </div>
                 </section>
 
                 <section className="syscfg-section">
-                  <h4>{t("可观测性指标")}</h4>
+                  <h4>{t("Métricas de observabilidade")}</h4>
                   <div className="form-grid">
                     <div className="field-group">
-                      <label className="field-label" style={{ margin: 0 }}>{t("吞吐量抽样间隔")}</label>
+                      <label className="field-label" style={{ margin: 0 }}>{t("Intervalo de amostragem da vazão")}</label>
                       <Input readOnly disabled value={envBaseline.metric_throughput_interval_seconds + "s"} />
                     </div>
                     <div className="field-group">
-                      <label className="field-label" style={{ margin: 0 }}>{t("吞吐量保留时间")}</label>
+                      <label className="field-label" style={{ margin: 0 }}>{t("Tempo de retenção da vazão")}</label>
                       <Input readOnly disabled value={envBaseline.metric_throughput_retention_seconds + "s"} />
                     </div>
                     <div className="field-group">
-                      <label className="field-label" style={{ margin: 0 }}>{t("连接数抽样间隔")}</label>
+                      <label className="field-label" style={{ margin: 0 }}>{t("Intervalo de amostragem das conexões")}</label>
                       <Input readOnly disabled value={envBaseline.metric_connections_interval_seconds + "s"} />
                     </div>
                     <div className="field-group">
-                      <label className="field-label" style={{ margin: 0 }}>{t("连接数保留时间")}</label>
+                      <label className="field-label" style={{ margin: 0 }}>{t("Tempo de retenção das conexões")}</label>
                       <Input readOnly disabled value={envBaseline.metric_connections_retention_seconds + "s"} />
                     </div>
                     <div className="field-group">
-                      <label className="field-label" style={{ margin: 0 }}>{t("租期与连接指标分桶数")}</label>
+                      <label className="field-label" style={{ margin: 0 }}>{t("Número de buckets das métricas de concessões e conexões")}</label>
                       <Input readOnly disabled value={envBaseline.metric_bucket_seconds + "s"} />
                     </div>
                     <div className="field-group">
-                      <label className="field-label" style={{ margin: 0 }}>{t("租期抽样间隔")}</label>
+                      <label className="field-label" style={{ margin: 0 }}>{t("Intervalo de amostragem das concessões")}</label>
                       <Input readOnly disabled value={envBaseline.metric_leases_interval_seconds + "s"} />
                     </div>
                     <div className="field-group">
-                      <label className="field-label" style={{ margin: 0 }}>{t("租期保留时间")}</label>
+                      <label className="field-label" style={{ margin: 0 }}>{t("Tempo de retenção das concessões")}</label>
                       <Input readOnly disabled value={envBaseline.metric_leases_retention_seconds + "s"} />
                     </div>
                     <div className="field-group">
-                      <label className="field-label" style={{ margin: 0 }}>{t("延迟统计桶宽")}</label>
+                      <label className="field-label" style={{ margin: 0 }}>{t("Largura do bucket do histograma de latência")}</label>
                       <Input readOnly disabled value={envBaseline.metric_latency_bin_width_ms + "ms"} />
                     </div>
                     <div className="field-group">
-                      <label className="field-label" style={{ margin: 0 }}>{t("延迟统计截断值")}</label>
+                      <label className="field-label" style={{ margin: 0 }}>{t("Valor de corte do histograma de latência")}</label>
                       <Input readOnly disabled value={envBaseline.metric_latency_bin_overflow_ms + "ms"} />
                     </div>
                   </div>
                 </section>
 
                 <section className="syscfg-section">
-                  <h4>{t("服务鉴权状态")}</h4>
+                  <h4>{t("Status da autenticação do serviço")}</h4>
                   <div className="syscfg-checkbox-grid" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "16px" }}>
                     <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", background: "var(--surface-sunken, rgba(0,0,0,0.02))", padding: "12px 16px", borderRadius: "8px", border: "1px solid var(--border)", opacity: 0.7 }}>
-                      <span className="field-label" style={{ margin: 0, fontWeight: 500 }}>{t("已配置管理端令牌")}</span>
+                      <span className="field-label" style={{ margin: 0, fontWeight: 500 }}>{t("Token de administrador configurado")}</span>
                       <Switch checked={envBaseline.admin_token_set} disabled />
                     </div>
                     <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", background: "var(--surface-sunken, rgba(0,0,0,0.02))", padding: "12px 16px", borderRadius: "8px", border: "1px solid var(--border)", opacity: 0.7 }}>
-                      <span className="field-label" style={{ margin: 0, fontWeight: 500 }}>{t("已配置代理令牌")}</span>
+                      <span className="field-label" style={{ margin: 0, fontWeight: 500 }}>{t("Token de proxy configurado")}</span>
                       <Switch checked={envBaseline.proxy_token_set} disabled />
                     </div>
                   </div>
@@ -951,8 +951,8 @@ export function SystemConfigPage() {
             <Card className="syscfg-summary-card platform-directory-card">
               <div className="detail-header">
                 <div>
-                  <h3>{t("变更摘要")}</h3>
-                  <p>{hasUnsavedChanges ? t("{{count}} 项待提交", { count: changedKeys.length }) : t("当前无未保存改动")}</p>
+                  <h3>{t("Resumo das alterações")}</h3>
+                  <p>{hasUnsavedChanges ? t("{{count}} alterações pendentes", { count: changedKeys.length }) : t("Nenhuma alteração não salva")}</p>
                 </div>
               </div>
 
@@ -974,13 +974,13 @@ export function SystemConfigPage() {
               ) : (
                 <div className="empty-box">
                   <Sparkles size={16} />
-                  <p>{t("修改后会在这里显示变更项")}</p>
+                  <p>{t("As alterações aparecerão aqui")}</p>
                 </div>
               )}
 
               <div style={{ marginTop: "16px" }}>
                 <p style={{ fontSize: "12px", color: "var(--text-muted)", marginBottom: "8px" }}>
-                  {t("保存内容预览")} {customPatchText !== null && <span style={{ color: "var(--primary)" }}>{t("(已手动修改)")}</span>}
+                  {t("Pré-visualização do conteúdo a salvar")} {customPatchText !== null && <span style={{ color: "var(--primary)" }}>{t("(editado manualmente)")}</span>}
                 </p>
                 <Textarea
                   value={displayedPatchText}
@@ -997,11 +997,11 @@ export function SystemConfigPage() {
                   disabled={isSaveDisabled}
                 >
                   <Save size={14} />
-                  {saveMutation.isPending ? t("保存中...") : t("保存配置")}
+                  {saveMutation.isPending ? t("Salvando...") : t("Salvar configuração")}
                 </Button>
                 <Button variant="ghost" onClick={resetDraft} disabled={(customPatchText === null && !hasUnsavedChanges) || saveMutation.isPending}>
                   <RotateCcw size={14} />
-                  {t("重置草稿")}
+                  {t("Redefinir rascunho")}
                 </Button>
               </div>
             </Card>

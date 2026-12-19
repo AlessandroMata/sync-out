@@ -59,14 +59,14 @@ function MembersPanel({ pool, onDone }: { pool: Pool; onDone: () => void }) {
   return (
     <div className="field-grid" style={{ gap: 16 }}>
       <div>
-        <h4>{t("池中节点")}</h4>
+        <h4>{t("Saídas no pool")}</h4>
         <div style={{ maxHeight: 260, overflow: "auto" }}>{list(members)}</div>
-        <Button variant="secondary" disabled={run.isPending} onClick={() => run.mutate(true)}>{t("移出所选节点")}</Button>
+        <Button variant="secondary" disabled={run.isPending} onClick={() => run.mutate(true)}>{t("Remover selecionadas")}</Button>
       </div>
       <div>
-        <h4>{t("可加入的节点")}</h4>
+        <h4>{t("Saídas que podem entrar")}</h4>
         <div style={{ maxHeight: 260, overflow: "auto" }}>{list(others)}</div>
-        <Button disabled={run.isPending} onClick={() => run.mutate(false)}>{t("添加所选节点")}</Button>
+        <Button disabled={run.isPending} onClick={() => run.mutate(false)}>{t("Adicionar selecionadas")}</Button>
       </div>
       <ToastContainer toasts={toasts} onDismiss={dismissToast} />
     </div>
@@ -102,7 +102,7 @@ export function PoolsPage() {
   });
   const remove = useMutation({
     mutationFn: async (p: Pool) => {
-      if (p.nodes > 0 && !window.confirm(t("池内仍有节点，强制删除并解除关联？"))) return;
+      if (p.nodes > 0 && !window.confirm(t("O pool ainda tem saídas. Excluir e desassociá-las?"))) return;
       await deletePool(p.nome, p.nodes > 0);
     },
     onSuccess: refresh,
@@ -119,30 +119,30 @@ export function PoolsPage() {
       <Card>
         <div className="field-grid">
           <div className="row-gap-sm">
-            <label className="field-label">{t("池名称")}</label>
+            <label className="field-label">{t("Nome do pool")}</label>
             <Input value={nome} disabled={Boolean(editando)} placeholder="domestico" onChange={(e) => setNome(e.target.value)} />
           </div>
           <div className="row-gap-sm">
-            <label className="field-label">{t("池描述")}</label>
+            <label className="field-label">{t("Descrição do pool")}</label>
             <Input value={descricao} onChange={(e) => setDescricao(e.target.value)} />
           </div>
           <div className="row-gap-sm">
-            <label className="field-label">{t("池颜色")}</label>
+            <label className="field-label">{t("Cor do pool")}</label>
             <input type="color" value={cor} onChange={(e) => setCor(e.target.value)} />
           </div>
         </div>
-        <Button disabled={save.isPending || !nome.trim()} onClick={() => save.mutate()}>{editando ? t("保存") : t("新建池")}</Button>
-        {editando ? <Button variant="secondary" onClick={() => { setEditando(""); setNome(""); setDescricao(""); }}>{t("取消")}</Button> : null}
+        <Button disabled={save.isPending || !nome.trim()} onClick={() => save.mutate()}>{editando ? t("Salvar") : t("Criar pool")}</Button>
+        {editando ? <Button variant="secondary" onClick={() => { setEditando(""); setNome(""); setDescricao(""); }}>{t("Cancelar")}</Button> : null}
       </Card>
       <Card>
         <table className="data-table" style={{ width: "100%" }}>
           <thead>
             <tr>
-              <th>{t("出口池")}</th>
-              <th>{t("池描述")}</th>
-              <th>{t("池节点数")}</th>
-              <th>{t("在线")}</th>
-              <th>{t("池内离线")}</th>
+              <th>{t("Pools")}</th>
+              <th>{t("Descrição do pool")}</th>
+              <th>{t("Saídas")}</th>
+              <th>{t("Online")}</th>
+              <th>{t("Caíram")}</th>
               <th />
             </tr>
           </thead>
@@ -155,9 +155,9 @@ export function PoolsPage() {
                 <td><Badge variant="success">{p.no_ar}</Badge></td>
                 <td><Badge variant={p.caiu ? "warning" : "muted"}>{p.caiu}</Badge></td>
                 <td>
-                  <Button variant="secondary" onClick={() => setAberto(aberto === p.nome ? "" : p.nome)}>{t("池中节点")}</Button>{" "}
-                  <Button variant="secondary" onClick={() => edit(p)}>{t("编辑")}</Button>{" "}
-                  <Button variant="secondary" onClick={() => remove.mutate(p)}>{t("删除池")}</Button>
+                  <Button variant="secondary" onClick={() => setAberto(aberto === p.nome ? "" : p.nome)}>{t("Saídas no pool")}</Button>{" "}
+                  <Button variant="secondary" onClick={() => edit(p)}>{t("Editar")}</Button>{" "}
+                  <Button variant="secondary" onClick={() => remove.mutate(p)}>{t("Excluir pool")}</Button>
                 </td>
               </tr>
             ))}

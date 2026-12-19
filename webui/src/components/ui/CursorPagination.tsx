@@ -29,12 +29,12 @@ export function CursorPagination({
         <div className="nodes-pagination">
             <p className="nodes-pagination-meta">
                 {hasMore
-                    ? t("第 {{page}} 页 · 有更多数据", { page: pageIndex + 1 })
-                    : t("第 {{page}} 页 · 无更多数据", { page: pageIndex + 1 })}
+                    ? t("Página {{page}} · Há mais dados", { page: pageIndex + 1 })
+                    : t("Página {{page}} · Não há mais dados", { page: pageIndex + 1 })}
             </p>
             <div className="nodes-pagination-controls">
                 <label className="nodes-page-size">
-                    <span>{t("每页")}</span>
+                    <span>{t("Por página")}</span>
                     <Select value={String(pageSize)} onChange={(event) => onPageSizeChange(Number(event.target.value))} disabled={disabled}>
                         {pageSizeOptions.map((size) => (
                             <option key={size} value={size}>
@@ -45,10 +45,10 @@ export function CursorPagination({
                 </label>
 
                 <Button variant="secondary" size="sm" onClick={onPrev} disabled={disabled || pageIndex <= 0}>
-                    {t("上一页")}
+                    {t("Anterior")}
                 </Button>
                 <Button variant="secondary" size="sm" onClick={onNext} disabled={disabled || !hasMore}>
-                    {t("下一页")}
+                    {t("Próxima")}
                 </Button>
             </div>
         </div>

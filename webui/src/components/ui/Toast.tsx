@@ -26,7 +26,7 @@ export function ToastContainer({ toasts, onDismiss }: ToastContainerProps) {
                     <button
                         type="button"
                         className="toast-close"
-                        aria-label={t("关闭")}
+                        aria-label={t("Fechar")}
                         onClick={() => onDismiss(toast.id)}
                     >
                         <X size={14} />

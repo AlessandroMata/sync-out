@@ -43,7 +43,7 @@ export function GeoIPPage() {
     mutationFn: async () => {
       const ip = singleIP.trim();
       if (!ip) {
-        throw new Error(t("请输入 IP 地址"));
+        throw new Error(t("Informe um endereço IP"));
       }
       return lookupIP(ip);
     },
@@ -59,7 +59,7 @@ export function GeoIPPage() {
     mutationFn: updateGeoIPNow,
     onSuccess: async () => {
       await statusQuery.refetch();
-      showToast("success", t("GeoIP 数据库更新任务已执行"));
+      showToast("success", t("Atualização do banco GeoIP disparada"));
     },
     onError: (error) => {
       showToast("error", formatApiErrorMessage(error, t));
@@ -72,7 +72,7 @@ export function GeoIPPage() {
 
   const singleRegion = useMemo(() => {
     if (!singleResult || !singleResult.region) {
-      return t("（空）");
+      return t("(vazio)");
     }
     const code = singleResult.region.toUpperCase();
     const name = getRegionName(code);
@@ -87,8 +87,8 @@ export function GeoIPPage() {
     <section className="geoip-page">
       <header className="module-header">
         <div>
-          <h2>{t("资源")}</h2>
-          <p className="module-description">{t("查询 IP 所在地区，并维护 GeoIP 数据库。")}</p>
+          <h2>{t("Recursos")}</h2>
+          <p className="module-description">{t("Consulte a região de IPs e mantenha o banco GeoIP.")}</p>
         </div>
       </header>
 
@@ -98,11 +98,11 @@ export function GeoIPPage() {
         <div className="list-card-header">
           <div>
             <h3>GeoIP</h3>
-            <p>{t("可查看数据库状态并进行 IP 查询。")}</p>
+            <p>{t("Veja o status do banco de dados e faça consultas de IP.")}</p>
           </div>
           <Button variant="secondary" size="sm" onClick={() => void statusQuery.refetch()} disabled={statusQuery.isFetching}>
             <RefreshCw size={16} className={statusQuery.isFetching ? "spin" : undefined} />
-            {t("刷新")}
+            {t("Atualizar")}
           </Button>
         </div>
 
@@ -110,8 +110,8 @@ export function GeoIPPage() {
           <Card className="geoip-status-card">
             <div className="detail-header">
               <div>
-                <h3>{t("数据库状态")}</h3>
-                <p>{t("当前加载时间与下一次计划更新时间")}</p>
+                <h3>{t("Status do banco de dados")}</h3>
+                <p>{t("Horário de carregamento atual e próxima atualização agendada")}</p>
               </div>
               <Database size={16} />
             </div>
@@ -125,22 +125,22 @@ export function GeoIPPage() {
 
             <div className="geoip-status-grid">
               <div className="geoip-kv">
-                <span>{t("数据库更新时间")}</span>
+                <span>{t("Banco de dados atualizado em")}</span>
                 <p>{hasDBTime ? formatDateTime(status?.db_mtime || "") : "-"}</p>
               </div>
               <div className="geoip-kv">
-                <span>{t("下次计划更新")}</span>
+                <span>{t("Próxima atualização agendada")}</span>
                 <p>{hasNextSchedule ? formatDateTime(status?.next_scheduled_update || "") : "-"}</p>
               </div>
             </div>
 
             <div className="geoip-actions">
               <Badge variant={statusVariant(hasDBTime)}>
-                {hasDBTime ? t("数据库已加载") : t("数据库未加载")}
+                {hasDBTime ? t("Banco de dados carregado") : t("Banco de dados não carregado")}
               </Badge>
               <Button size="sm" variant="secondary" onClick={() => void updateMutation.mutateAsync()} disabled={updateMutation.isPending}>
                 <ArrowDownToLine size={14} className={updateMutation.isPending ? "spin" : undefined} />
-                {updateMutation.isPending ? t("更新中...") : t("立即更新")}
+                {updateMutation.isPending ? t("Atualizando...") : t("Atualizar agora")}
               </Button>
             </div>
           </Card>
@@ -148,8 +148,8 @@ export function GeoIPPage() {
           <Card className="geoip-single-card">
             <div className="detail-header">
               <div>
-                <h3>{t("单 IP 查询")}</h3>
-                <p>{t("输入 IP 后点击查询。")}</p>
+                <h3>{t("Consulta de IP único")}</h3>
+                <p>{t("Informe um IP e clique em consultar.")}</p>
               </div>
             </div>
 
@@ -158,7 +158,7 @@ export function GeoIPPage() {
                 <div style={{ display: "flex", gap: "8px" }}>
                   <Input
                     id="geoip-single-ip"
-                    placeholder={t("输入 IP 地址例如 8.8.8.8")}
+                    placeholder={t("Informe um endereço IP, por exemplo 8.8.8.8")}
                     value={singleIP}
                     onChange={(event) => setSingleIP(event.target.value)}
                     onKeyDown={(e) => {
@@ -173,7 +173,7 @@ export function GeoIPPage() {
                     onClick={() => void lookupMutation.mutateAsync()}
                     disabled={lookupMutation.isPending}
                     style={{ padding: "0 12px" }}
-                    title={t("查询")}
+                    title={t("Consultar")}
                   >
                     <Search size={16} className={lookupMutation.isPending ? "spin" : undefined} />
                   </Button>
@@ -188,14 +188,14 @@ export function GeoIPPage() {
                   <p>{singleResult.ip}</p>
                 </div>
                 <div>
-                  <span>{t("区域")}</span>
+                  <span>{t("Região")}</span>
                   <p>{singleRegion}</p>
                 </div>
               </div>
             ) : (
               <div className="empty-box">
                 <Sparkles size={16} />
-                <p>{t("输入 IP 执行查询")}</p>
+                <p>{t("Informe um IP para consultar")}</p>
               </div>
             )}
           </Card>

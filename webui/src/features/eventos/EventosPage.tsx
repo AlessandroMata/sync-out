@@ -18,8 +18,8 @@ export function EventosPage() {
     <section className="platform-page">
       <header className="module-header">
         <div>
-          <h2>{t("事件")}</h2>
-          <p className="module-description">{t("IP 轮换与法院停摆事件日志。")}</p>
+          <h2>{t("Eventos")}</h2>
+          <p className="module-description">{t("Registro de rotações de IP e tribunais parados.")}</p>
         </div>
       </header>
 
@@ -27,10 +27,10 @@ export function EventosPage() {
         <div className="list-card-header">
           <div className="endpoint-toolbar-actions">
             <label className="field-label" htmlFor="eventos-tipo">
-              {t("事件类型")}
+              {t("Tipo de evento")}
             </label>
             <Select id="eventos-tipo" value={tipo} onChange={(event) => setTipo(event.target.value)}>
-              <option value="">{t("全部类型")}</option>
+              <option value="">{t("Todos os tipos")}</option>
               {TIPOS.map((item) => (
                 <option key={item} value={item}>
                   {item}
@@ -43,20 +43,20 @@ export function EventosPage() {
           <table className="data-table">
             <thead>
               <tr>
-                <th>{t("事件时间")}</th>
-                <th>{t("事件类型")}</th>
-                <th>{t("事件出口")}</th>
-                <th>{t("事件键")}</th>
-                <th>{t("事件原因")}</th>
-                <th>{t("旧 IP")}</th>
-                <th>{t("新 IP")}</th>
+                <th>{t("Quando")}</th>
+                <th>{t("Tipo de evento")}</th>
+                <th>{t("Saída")}</th>
+                <th>{t("Chave")}</th>
+                <th>{t("Motivo")}</th>
+                <th>{t("IP antigo")}</th>
+                <th>{t("IP novo")}</th>
               </tr>
             </thead>
             <tbody>
               {items.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="muted">
-                    {t("暂无事件")}
+                    {t("Nenhum evento")}
                   </td>
                 </tr>
               ) : null}
@@ -64,7 +64,7 @@ export function EventosPage() {
                 <tr key={e.id}>
                   <td>{new Date(e.quando).toLocaleString()}</td>
                   <td>{e.tipo}</td>
-                  <td>{e.saida || "-"}</td>
+                  <td>{e.saida || "—"}</td>
                   <td>
                     {e.tribunais?.length
                       ? e.chave.split(",").map((c, i) => (
@@ -74,11 +74,11 @@ export function EventosPage() {
                         ))
                       : e.chave
                         ? <NomeTribunal chave={e.chave} tribunal={e.tribunal} />
-                        : "-"}
+                        : "—"}
                   </td>
-                  <td>{e.motivo || "-"}</td>
-                  <td>{e.ip_antigo || "-"}</td>
-                  <td>{e.ip_novo || "-"}</td>
+                  <td>{e.motivo || "—"}</td>
+                  <td>{e.ip_antigo || "—"}</td>
+                  <td>{e.ip_novo || "—"}</td>
                 </tr>
               ))}
             </tbody>

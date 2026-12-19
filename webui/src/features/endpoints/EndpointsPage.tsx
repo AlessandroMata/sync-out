@@ -41,11 +41,11 @@ type TranslateFn = (text: string, options?: Record<string, unknown>) => string;
 
 const EMPTY_ENDPOINTS: Endpoint[] = [];
 const PAGE_SIZE_OPTIONS = [10, 20, 50, 100] as const;
-const REQUIRE_PROXY_AUTH_LABEL = "强制客户端认证";
-const REQUIRE_PROXY_AUTH_HINT = `一些应用（例如浏览器）只有在代理服务器强制要求认证的时候，才会发送认证信息。
-因此，当 Resin 没有设置代理令牌时，这些应用不会向 Resin 发送认证字段，导致平台与账号信息缺失。
-如果你的 Resin 部署没有设置代理令牌，同时又需要兼容这些应用，可以开启此选项。
-注意：开启后，如果客户端没有发送认证信息，平台不再被视为 Default，而是拒绝请求。`;
+const REQUIRE_PROXY_AUTH_LABEL = "Exigir autenticação do cliente";
+const REQUIRE_PROXY_AUTH_HINT = `Alguns aplicativos, como navegadores, só enviam informações de autenticação quando o servidor proxy exige autenticação explicitamente.
+Por isso, quando o Resin não tem token de proxy configurado, esses aplicativos não enviam campos de autenticação ao Resin, o que resulta em informações de plataforma e conta ausentes.
+Se a sua implantação do Resin não tem token de proxy configurado e precisa dar suporte a esses aplicativos, ative esta opção.
+Observação: depois de ativada, requisições sem informações de autenticação são rejeitadas em vez de tratadas como plataforma Default.`;
 
 const DEFAULT_FORM: EndpointFormState = {
   port: "",
@@ -84,18 +84,18 @@ function parseEndpointForm(
 ): EndpointInput {
   const port = Number(form.port.trim());
   if (!Number.isInteger(port) || port < 1 || port > 65535) {
-    throw new Error(t("端口必须是 1 到 65535 之间的整数"));
+    throw new Error(t("A porta deve ser um inteiro entre 1 e 65535"));
   }
   if (endpoints.some((endpoint) => endpoint.id !== editingID && endpoint.port === port)) {
-    throw new Error(t("端口 {{port}} 已被其他接入点使用", { port }));
+    throw new Error(t("A porta {{port}} já está em uso por outro ponto de acesso", { port }));
   }
 
   const allowProxy = form.allow_http_forward || form.allow_http_reverse || form.allow_socks5;
   if (!form.allow_management && !allowProxy) {
-    throw new Error(t("至少启用管理页面或一种代理能力"));
+    throw new Error(t("Ative o painel de administração ou pelo menos um recurso de proxy"));
   }
   if (form.require_proxy_auth_info && !form.allow_http_forward && !form.allow_socks5) {
-    throw new Error(t("强制客户端发送认证信息需要启用 HTTP 正向代理或 SOCKS5 代理"));
+    throw new Error(t("Exigir informações de autenticação do cliente requer proxy HTTP direto ou proxy SOCKS5"));
   }
 
   return {
@@ -117,13 +117,13 @@ function parseEndpointForm(
 function statusPresentation(status: string, t: TranslateFn) {
   switch (status) {
     case "active":
-      return { label: t("运行中"), variant: "success" as const };
+      return { label: t("Em execução"), variant: "success" as const };
     case "starting":
-      return { label: t("启动中"), variant: "warning" as const };
+      return { label: t("Iniciando"), variant: "warning" as const };
     case "error":
-      return { label: t("异常"), variant: "danger" as const };
+      return { label: t("Erro"), variant: "danger" as const };
     default:
-      return { label: t("未运行"), variant: "neutral" as const };
+      return { label: t("Inativo"), variant: "neutral" as const };
   }
 }
 
@@ -176,7 +176,7 @@ function EndpointForm({ endpoint, endpoints, pending, onClose, onSubmit }: Endpo
     try {
       input = parseEndpointForm(form, endpoints, endpoint?.id ?? null, t);
     } catch (error) {
-      setFormError(error instanceof Error ? error.message : t("未知错误"));
+      setFormError(error instanceof Error ? error.message : t("Erro desconhecido"));
       return;
     }
     setFormError("");
@@ -187,7 +187,7 @@ function EndpointForm({ endpoint, endpoints, pending, onClose, onSubmit }: Endpo
     <form className="form-grid" onSubmit={handleSubmit}>
       <div className="subscription-switch-item field-span-2">
         <label className="subscription-switch-label" htmlFor="endpoint-enabled">
-          {t("启用")}
+          {t("Ativado")}
         </label>
         <Switch
           id="endpoint-enabled"
@@ -202,7 +202,7 @@ function EndpointForm({ endpoint, endpoints, pending, onClose, onSubmit }: Endpo
 
       <div className="field-group field-span-2">
         <label className="field-label" htmlFor="endpoint-port">
-          {t("监听端口")}
+          {t("Porta de escuta")}
         </label>
         <Input
           id="endpoint-port"
@@ -223,7 +223,7 @@ function EndpointForm({ endpoint, endpoints, pending, onClose, onSubmit }: Endpo
 
       <div className="field-group field-span-2">
         <label className="field-label" htmlFor="endpoint-allowed-cidrs">
-          {t("允许的 IP（CIDR）")}
+          {t("IPs permitidos (CIDR)")}
         </label>
         <Textarea
           id="endpoint-allowed-cidrs"
@@ -236,15 +236,15 @@ function EndpointForm({ endpoint, endpoints, pending, onClose, onSubmit }: Endpo
             setFormError("");
           }}
         />
-        <p className="muted">{t("留空表示接受所有来源；不在列表内的连接会被直接关闭")}</p>
+        <p className="muted">{t("Vazio aceita todas as origens; conexões fora da lista são fechadas imediatamente")}</p>
       </div>
 
       <div className="field-group field-span-2">
-        <label className="field-label">{t("接入能力")}</label>
+        <label className="field-label">{t("Recursos de acesso")}</label>
         <div className="subscription-switch-group">
           <div className="subscription-switch-item">
             <label className="subscription-switch-label" htmlFor="endpoint-management">
-              {t("登录管理页面")}
+              {t("Login no painel de administração")}
             </label>
             <Switch
               id="endpoint-management"
@@ -259,7 +259,7 @@ function EndpointForm({ endpoint, endpoints, pending, onClose, onSubmit }: Endpo
 
           <div className="subscription-switch-item">
             <label className="subscription-switch-label" htmlFor="endpoint-http-forward">
-              {t("HTTP 正向代理")}
+              {t("Proxy HTTP direto")}
             </label>
             <Switch
               id="endpoint-http-forward"
@@ -271,7 +271,7 @@ function EndpointForm({ endpoint, endpoints, pending, onClose, onSubmit }: Endpo
 
           <div className="subscription-switch-item">
             <label className="subscription-switch-label" htmlFor="endpoint-http-reverse">
-              {t("HTTP 反向代理")}
+              {t("Proxy HTTP reverso")}
             </label>
             <Switch
               id="endpoint-http-reverse"
@@ -283,7 +283,7 @@ function EndpointForm({ endpoint, endpoints, pending, onClose, onSubmit }: Endpo
 
           <div className="subscription-switch-item">
             <label className="subscription-switch-label" htmlFor="endpoint-socks5">
-              {t("SOCKS5 代理")}
+              {t("Proxy SOCKS5")}
             </label>
             <Switch
               id="endpoint-socks5"
@@ -296,7 +296,7 @@ function EndpointForm({ endpoint, endpoints, pending, onClose, onSubmit }: Endpo
       </div>
 
       <div className="field-group field-span-2">
-        <label className="field-label">{t("认证策略")}</label>
+        <label className="field-label">{t("Política de autenticação")}</label>
         <div className="subscription-switch-item">
           <label className="subscription-switch-label" htmlFor="endpoint-require-auth-info">
             <span>{t(REQUIRE_PROXY_AUTH_LABEL)}</span>
@@ -330,16 +330,16 @@ function EndpointForm({ endpoint, endpoints, pending, onClose, onSubmit }: Endpo
       {isEditing && !readOnly ? (
         <div className="platform-config-actions">
           <Button type="submit" disabled={pending}>
-            {pending ? t("保存中...") : t("保存配置")}
+            {pending ? t("Salvando...") : t("Salvar configuração")}
           </Button>
         </div>
       ) : !isEditing ? (
         <div className="detail-actions" style={{ justifyContent: "flex-end" }}>
           <Button variant="secondary" onClick={onClose} disabled={pending}>
-            {t("取消")}
+            {t("Cancelar")}
           </Button>
           <Button type="submit" disabled={pending}>
-            {pending ? t("创建中...") : t("确认创建")}
+            {pending ? t("Criando...") : t("Criar")}
           </Button>
         </div>
       ) : null}
@@ -379,7 +379,7 @@ export function EndpointsPage() {
     onSuccess: async (endpoint) => {
       await invalidateEndpoints();
       setCreateModalOpen(false);
-      showToast("success", t("接入点 :{{port}} 已创建", { port: endpoint.port }));
+      showToast("success", t("Ponto de acesso :{{port}} criado", { port: endpoint.port }));
     },
     onError: (error) => {
       showToast("error", formatApiErrorMessage(error, t));
@@ -391,7 +391,7 @@ export function EndpointsPage() {
     onSuccess: async (endpoint) => {
       await invalidateEndpoints();
       setEditingEndpoint(null);
-      showToast("success", t("接入点 :{{port}} 已更新", { port: endpoint.port }));
+      showToast("success", t("Ponto de acesso :{{port}} atualizado", { port: endpoint.port }));
     },
     onError: (error) => {
       showToast("error", formatApiErrorMessage(error, t));
@@ -406,8 +406,8 @@ export function EndpointsPage() {
       showToast(
         "success",
         enabled
-          ? t("接入点 :{{port}} 已启用", { port: endpoint.port })
-          : t("接入点 :{{port}} 已禁用", { port: endpoint.port }),
+          ? t("Ponto de acesso :{{port}} ativado", { port: endpoint.port })
+          : t("Ponto de acesso :{{port}} desativado", { port: endpoint.port }),
       );
     },
     onError: (error) => {
@@ -428,7 +428,7 @@ export function EndpointsPage() {
         setEditingEndpoint(null);
       }
       await invalidateEndpoints();
-      showToast("success", t("接入点 :{{port}} 已删除", { port: endpoint.port }));
+      showToast("success", t("Ponto de acesso :{{port}} excluído", { port: endpoint.port }));
     },
     onError: (error) => {
       showToast("error", formatApiErrorMessage(error, t));
@@ -474,7 +474,7 @@ export function EndpointsPage() {
     if (endpoint.read_only) {
       return;
     }
-    const confirmed = window.confirm(t("确认删除接入点 :{{port}}？该端口将立即停止监听。", { port: endpoint.port }));
+    const confirmed = window.confirm(t("Excluir o ponto de acesso :{{port}}? Esta porta deixará de escutar imediatamente.", { port: endpoint.port }));
     if (!confirmed) {
       return;
     }
@@ -503,8 +503,8 @@ export function EndpointsPage() {
     <section className="platform-page">
       <header className="module-header">
         <div>
-          <h2>{t("接入点")}</h2>
-          <p className="module-description">{t("管理监听端口及其可用的接入能力。")}</p>
+          <h2>{t("Pontos de acesso")}</h2>
+          <p className="module-description">{t("Gerencie as portas de escuta e os recursos de acesso disponíveis em cada uma.")}</p>
         </div>
       </header>
 
@@ -513,13 +513,13 @@ export function EndpointsPage() {
       <Card className="platform-list-card platform-directory-card endpoint-toolbar-card">
         <div className="list-card-header">
           <div>
-            <h3>{t("接入点列表")}</h3>
-            <p>{t("共 {{count}} 个接入点", { count: totalEndpoints })}</p>
+            <h3>{t("Lista de pontos de acesso")}</h3>
+            <p>{t("{{count}} pontos de acesso", { count: totalEndpoints })}</p>
           </div>
           <div className="endpoint-toolbar-actions">
             <Button variant="secondary" size="sm" onClick={openCreateModal}>
               <Plus size={16} />
-              {t("新建")}
+              {t("Criar")}
             </Button>
             <Button
               variant="secondary"
@@ -528,14 +528,14 @@ export function EndpointsPage() {
               disabled={endpointsQuery.isFetching}
             >
               <RefreshCw size={16} className={endpointsQuery.isFetching ? "spin" : undefined} />
-              {t("刷新")}
+              {t("Atualizar")}
             </Button>
           </div>
         </div>
       </Card>
 
       <Card className="platform-cards-container">
-        {endpointsQuery.isLoading ? <p className="muted">{t("正在加载接入点...")}</p> : null}
+        {endpointsQuery.isLoading ? <p className="muted">{t("Carregando pontos de acesso...")}</p> : null}
 
         {endpointsQuery.isError ? (
           <div className="callout callout-error">
@@ -547,7 +547,7 @@ export function EndpointsPage() {
         {!endpointsQuery.isLoading && !endpointsQuery.isError && endpoints.length === 0 ? (
           <div className="empty-box">
             <Sparkles size={16} />
-            <p>{t("暂无接入点")}</p>
+            <p>{t("Nenhum ponto de acesso")}</p>
           </div>
         ) : null}
 
@@ -556,17 +556,17 @@ export function EndpointsPage() {
             const status = statusPresentation(endpoint.status, t);
             const displayedEnabled = pendingEnabledStates.get(endpoint.id) ?? endpoint.enabled;
             const enabledToggleLabel = endpoint.read_only
-              ? t("默认接入点由环境端口定义，不可修改或删除")
+              ? t("O ponto de acesso padrão é definido pela porta do ambiente e não pode ser alterado nem excluído")
               : displayedEnabled
-                ? t("禁用接入点 :{{port}}", { port: endpoint.port })
-                : t("启用接入点 :{{port}}", { port: endpoint.port });
+                ? t("Desativar ponto de acesso :{{port}}", { port: endpoint.port })
+                : t("Ativar ponto de acesso :{{port}}", { port: endpoint.port });
             const capabilities = [
-              { label: t("登录管理页面"), enabled: endpoint.allow_management },
-              { label: t("HTTP 正向代理"), enabled: endpoint.allow_http_forward },
-              { label: t("HTTP 反向代理"), enabled: endpoint.allow_http_reverse },
-              { label: t("SOCKS5 代理"), enabled: endpoint.allow_socks5 },
+              { label: t("Login no painel de administração"), enabled: endpoint.allow_management },
+              { label: t("Proxy HTTP direto"), enabled: endpoint.allow_http_forward },
+              { label: t("Proxy HTTP reverso"), enabled: endpoint.allow_http_reverse },
+              { label: t("Proxy SOCKS5"), enabled: endpoint.allow_socks5 },
               {
-                label: t("强制客户端认证"),
+                label: t("Exigir autenticação do cliente"),
                 enabled: endpoint.require_proxy_auth_info,
               },
             ];
@@ -590,10 +590,10 @@ export function EndpointsPage() {
                       <div className="endpoint-tile-badges">
                         <Badge
                           variant="info"
-                          title={t("默认接入点由环境端口定义，不可修改或删除")}
+                          title={t("O ponto de acesso padrão é definido pela porta do ambiente e não pode ser alterado nem excluído")}
                         >
                           <LockKeyhole size={10} />
-                          {t("默认 · 只读")}
+                          {t("Padrão · somente leitura")}
                         </Badge>
                       </div>
                     ) : null}
@@ -618,25 +618,25 @@ export function EndpointsPage() {
                 {endpoint.last_error ? (
                   <div className="callout callout-error" role="alert">
                     <AlertTriangle size={14} />
-                    <span>{t("监听错误：{{message}}", { message: endpoint.last_error })}</span>
+                    <span>{t("Erro de escuta: {{message}}", { message: endpoint.last_error })}</span>
                   </div>
                 ) : null}
 
-                  <div className="platform-tile-facts" aria-label={t("允许的 IP（CIDR）")}>
+                  <div className="platform-tile-facts" aria-label={t("IPs permitidos (CIDR)")}>
                     <span className="muted">
-                      {endpoint.allowed_cidrs.length > 0 ? endpoint.allowed_cidrs.join(", ") : t("所有来源")}
+                      {endpoint.allowed_cidrs.length > 0 ? endpoint.allowed_cidrs.join(", ") : t("Todas as origens")}
                       {" · "}
-                      {t("已拦截 {{count}} 次", { count: endpoint.blocked_connections })}
+                      {t("{{count}} bloqueadas", { count: endpoint.blocked_connections })}
                     </span>
                   </div>
 
                 <div className="endpoint-tile-bottom">
-                  <div className="platform-tile-facts endpoint-capabilities" aria-label={t("接入能力")}>
+                  <div className="platform-tile-facts endpoint-capabilities" aria-label={t("Recursos de acesso")}>
                     {capabilities.map((capability) => (
                       <span
                         className="endpoint-capability"
                         key={capability.label}
-                        aria-label={`${capability.label} · ${capability.enabled ? t("已开启") : t("已关闭")}`}
+                        aria-label={`${capability.label} · ${capability.enabled ? "Ligado" : "Desligado"}`}
                       >
                         <span
                           className={`endpoint-capability-indicator ${capability.enabled ? "is-enabled" : "is-disabled"}`}
@@ -644,7 +644,7 @@ export function EndpointsPage() {
                         />
                         <span>{capability.label}</span>
                         <span className="endpoint-capability-state">
-                          {capability.enabled ? t("已开启") : t("已关闭")}
+                          {capability.enabled ? t("Ligado") : t("Desligado")}
                         </span>
                       </span>
                     ))}
@@ -659,8 +659,8 @@ export function EndpointsPage() {
                       size="sm"
                       onClick={() => openEditDrawer(endpoint)}
                       disabled={endpoint.read_only}
-                      title={endpoint.read_only ? t("默认接入点由环境端口定义，不可修改或删除") : t("编辑接入点")}
-                      aria-label={t("编辑接入点 :{{port}}", { port: endpoint.port })}
+                      title={endpoint.read_only ? t("O ponto de acesso padrão é definido pela porta do ambiente e não pode ser alterado nem excluído") : t("Editar ponto de acesso")}
+                      aria-label={t("Editar ponto de acesso :{{port}}", { port: endpoint.port })}
                     >
                       <Pencil size={14} />
                     </Button>
@@ -669,8 +669,8 @@ export function EndpointsPage() {
                       size="sm"
                       onClick={() => void handleDelete(endpoint)}
                       disabled={endpoint.read_only || deleteMutation.isPending}
-                      title={endpoint.read_only ? t("默认接入点由环境端口定义，不可修改或删除") : t("删除接入点")}
-                      aria-label={t("删除接入点 :{{port}}", { port: endpoint.port })}
+                      title={endpoint.read_only ? t("O ponto de acesso padrão é definido pela porta do ambiente e não pode ser alterado nem excluído") : t("Excluir ponto de acesso")}
+                      aria-label={t("Excluir ponto de acesso :{{port}}", { port: endpoint.port })}
                       style={{ color: "var(--delete-btn-color, #c27070)" }}
                     >
                       <Trash2 size={14} />
@@ -698,7 +698,7 @@ export function EndpointsPage() {
           className="drawer-overlay"
           role="dialog"
           aria-modal="true"
-          aria-label={editingEndpoint.read_only ? t("接入点详情") : t("编辑接入点")}
+          aria-label={editingEndpoint.read_only ? t("Detalhes do ponto de acesso") : t("Editar ponto de acesso")}
           onClick={() => {
             if (!updateMutation.isPending) {
               closeEditDrawer();
@@ -715,7 +715,7 @@ export function EndpointsPage() {
                 <Button
                   variant="ghost"
                   size="sm"
-                  aria-label={t("关闭编辑面板")}
+                  aria-label={t("Fechar painel de edição")}
                   onClick={closeEditDrawer}
                   disabled={updateMutation.isPending}
                 >
@@ -727,11 +727,11 @@ export function EndpointsPage() {
             <div className="platform-drawer-layout">
               <section className="platform-drawer-section">
                 <div className="platform-drawer-section-head">
-                  <h4>{t("接入点配置")}</h4>
+                  <h4>{t("Configuração do ponto de acesso")}</h4>
                   <p>
                     {editingEndpoint.read_only
-                      ? t("默认接入点由环境端口定义，不可修改或删除")
-                      : t("修改监听端口和接入能力后保存。")}
+                      ? t("O ponto de acesso padrão é definido pela porta do ambiente e não pode ser alterado nem excluído")
+                      : t("Altere a porta de escuta e os recursos de acesso e salve.")}
                   </p>
                 </div>
                 <EndpointForm
@@ -747,20 +747,20 @@ export function EndpointsPage() {
               {!editingEndpoint.read_only ? (
                 <section className="platform-drawer-section platform-ops-section">
                   <div className="platform-drawer-section-head">
-                    <h4>{t("运维操作")}</h4>
+                    <h4>{t("Operações")}</h4>
                   </div>
                   <div className="platform-ops-list">
                     <div className="platform-op-item">
                       <div className="platform-op-copy">
-                        <h5>{t("删除接入点")}</h5>
-                        <p className="platform-op-hint">{t("删除接入点并停止监听，操作不可撤销。")}</p>
+                        <h5>{t("Excluir ponto de acesso")}</h5>
+                        <p className="platform-op-hint">{t("Exclua o ponto de acesso e interrompa a escuta. Esta ação não pode ser desfeita.")}</p>
                       </div>
                       <Button
                         variant="danger"
                         onClick={() => void handleDelete(editingEndpoint)}
                         disabled={deleteMutation.isPending}
                       >
-                        {deleteMutation.isPending ? t("删除中...") : t("删除")}
+                        {deleteMutation.isPending ? t("Excluindo...") : t("Excluir")}
                       </Button>
                     </div>
                   </div>
@@ -785,14 +785,14 @@ export function EndpointsPage() {
         >
           <Card className="modal-card">
             <div className="modal-header">
-              <h3 id="endpoint-create-title">{t("新建接入点")}</h3>
+              <h3 id="endpoint-create-title">{t("Criar ponto de acesso")}</h3>
               <Button
                 variant="ghost"
                 size="sm"
                 onClick={closeCreateModal}
                 disabled={createMutation.isPending}
-                title={t("关闭")}
-                aria-label={t("关闭")}
+                title={t("Fechar")}
+                aria-label={t("Fechar")}
               >
                 <X size={16} />
               </Button>
