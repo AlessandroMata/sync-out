@@ -371,7 +371,7 @@ func RegisterReservasRoutes(mux *http.ServeMux, m *reservas.Manager, tok ScopedT
 
 	h := RequestBodyLimitMiddleware(maxBody, sub)
 	for _, p := range []string{
-		"POST /api/v1/reservas", "POST /api/v1/reservas/lote", "DELETE /api/v1/reservas/{chave}/{conta}",
+		"POST /api/v1/reservas", "GET /api/v1/reservas", "POST /api/v1/reservas/lote", "DELETE /api/v1/reservas/{chave}/{conta}",
 		"POST /api/v1/bloqueios", "DELETE /api/v1/bloqueios/{saida}/{chave}",
 		"POST /api/v1/ip-medido", "GET /api/v1/blacklist", "POST /api/v1/blacklist/{id}/liberar",
 		"GET /api/v1/tribunais", "GET /api/v1/saidas", "GET /api/v1/eventos", "GET /api/v1/tribunais/config", "PUT /api/v1/tribunais/config",

@@ -507,6 +507,8 @@ func TestHTTPEscopoDosTokens(t *testing.T) {
 		{"POST", "/api/v1/reservas", "dep", body, 403},
 		{"POST", "/api/v1/reservas", "errado", body, 403},
 		{"POST", "/api/v1/reservas", "", body, 401},
+		{"GET", "/api/v1/reservas", "cen", "", 200},
+		{"GET", "/api/v1/reservas", "dep", "", 403},
 		{"GET", "/api/v1/tribunais", "cen", "", 200},
 		{"GET", "/api/v1/tribunais", "dep", "", 403},
 		{"GET", "/api/v1/tribunais/config", "dep", "", 200},
