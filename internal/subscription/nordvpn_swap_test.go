@@ -98,3 +98,70 @@ func nodeServerOf(r json.RawMessage) string {
 	_ = json.Unmarshal(r, &o)
 	return o.Server
 }
+
+const nordEndpointJSON = `{"type":"wireguard","tag":"br127","address":["10.5.0.2/32"],"private_key":"K","mtu":1380,"peers":[{"address":"9.9.9.1","port":51821,"public_key":"OLD1","allowed_ips":["0.0.0.0/0"]}]}`
+
+func TestNordRetargetEndpointFormat(t *testing.T) {
+	out, err := NordRetarget(json.RawMessage(nordEndpointJSON), NordPick{Station: "4.4.4.4", PublicKey: "PK4"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m struct {
+		Tag        string
+		PrivateKey string `json:"private_key"`
+		Server     string
+		Peers      []struct {
+			Address    string
+			Port       int
+			PublicKey  string   `json:"public_key"`
+			AllowedIPs []string `json:"allowed_ips"`
+		}
+	}
+	if err := json.Unmarshal(out, &m); err != nil {
+		t.Fatal(err)
+	}
+	p := m.Peers[0]
+	if m.Tag != "br127" || m.PrivateKey != "K" || m.Server != "" || p.Address != "4.4.4.4" || p.Port != 51820 || p.PublicKey != "PK4" || p.AllowedIPs[0] != "0.0.0.0/0" {
+		t.Fatalf("endpoint: %s", out)
+	}
+	if NordServerOf(out) != "4.4.4.4" || NordServerOf([]byte(nordEndpointJSON)) != "9.9.9.1" {
+		t.Fatal("NordServerOf peers")
+	}
+}
+
+func TestNordRetargetLegacyForcesPort(t *testing.T) {
+	raw := json.RawMessage(`{"type":"wireguard","tag":"b","server":"9.9.9.9","server_port":1234,"private_key":"K","peer_public_key":"O"}`)
+	out, err := NordRetarget(raw, NordPick{Station: "4.4.4.4", PublicKey: "PK4"})
+	if err != nil || !strings.Contains(string(out), `"server_port":51820`) || NordServerOf(out) != "4.4.4.4" {
+		t.Fatalf("out=%s err=%v", out, err)
+	}
+}
+
+func TestRetargetLocalContentEndpoints(t *testing.T) {
+	content := `{"endpoints":[` + nordEndpointJSON + `],"outbounds":[{"type":"direct","tag":"d"}]}`
+	match := func(r json.RawMessage) bool { return nordTag(r) == "br127" }
+	out, oldRaw, newRaw, err := RetargetLocalContent(content, match, NordPick{Station: "4.4.4.4", PublicKey: "PK4"}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if NordServerOf(oldRaw) != "9.9.9.1" || NordServerOf(newRaw) != "4.4.4.4" {
+		t.Fatalf("old=%s new=%s", oldRaw, newRaw)
+	}
+	if !strings.Contains(out, `"outbounds":[{"type":"direct","tag":"d"}]`) || !strings.Contains(out, `"address":"4.4.4.4"`) {
+		t.Fatalf("out=%s", out)
+	}
+	if _, _, _, err := RetargetLocalContent(content, func(json.RawMessage) bool { return false }, NordPick{}, ""); err == nil {
+		t.Fatal("esperava não encontrado")
+	}
+}
+
+func TestPickNordServersLimitaEDistintos(t *testing.T) {
+	p, err := PickNordServers([]byte(nordSwapAPI), map[string]bool{"1.1.1.1": true}, 3)
+	if err != nil || len(p) != 1 || p[0].Station != "4.4.4.4" {
+		t.Fatalf("p=%+v err=%v", p, err)
+	}
+	p, err = PickNordServers([]byte(nordSwapAPI), nil, 1)
+	if err != nil || len(p) != 1 || p[0].Station != "1.1.1.1" {
+		t.Fatalf("p=%+v err=%v", p, err)
+	}
+}

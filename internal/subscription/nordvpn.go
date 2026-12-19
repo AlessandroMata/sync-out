@@ -147,84 +147,147 @@ type NordPick struct {
 // PickNordServer returns the first online recommended server whose station is
 // not in usedStations (stations already used by any node).
 func PickNordServer(apiBody []byte, usedStations map[string]bool) (NordPick, error) {
+	picks, err := PickNordServers(apiBody, usedStations, 1)
+	if err != nil {
+		return NordPick{}, err
+	}
+	return picks[0], nil
+}
+
+// PickNordServers returns up to max distinct online recommended servers (in API
+// order) whose station is not in usedStations. It errors when none qualifies.
+func PickNordServers(apiBody []byte, usedStations map[string]bool, max int) ([]NordPick, error) {
 	var servers []nordServer
 	if err := json.Unmarshal(apiBody, &servers); err != nil {
-		return NordPick{}, fmt.Errorf("nordvpn: decode recommendations: %w", err)
+		return nil, fmt.Errorf("nordvpn: decode recommendations: %w", err)
 	}
+	var picks []NordPick
+	seen := map[string]bool{}
 	for _, srv := range servers {
 		pub := srv.wireGuardPublicKey()
-		if srv.Station == "" || pub == "" || usedStations[srv.Station] || (srv.Status != "" && srv.Status != "online") {
+		if srv.Station == "" || pub == "" || usedStations[srv.Station] || seen[srv.Station] || (srv.Status != "" && srv.Status != "online") {
 			continue
 		}
-		return NordPick{Hostname: srv.Hostname, Station: srv.Station, PublicKey: pub}, nil
+		seen[srv.Station] = true
+		picks = append(picks, NordPick{Hostname: srv.Hostname, Station: srv.Station, PublicKey: pub})
+		if len(picks) >= max {
+			break
+		}
 	}
-	return NordPick{}, fmt.Errorf("nordvpn: no free server in recommendations")
+	if len(picks) == 0 {
+		return nil, fmt.Errorf("nordvpn: no free server in recommendations")
+	}
+	return picks, nil
 }
 
 // NordRetarget returns raw pointing at pick, keeping tag, private key and the
-// rest of the options untouched.
+// rest of the options untouched. Handles both sing-box WireGuard shapes: the
+// legacy outbound (server, server_port, peer_public_key) and the endpoint
+// (peers[0].address/port/public_key). server_port/port stays 51820.
 func NordRetarget(raw json.RawMessage, pick NordPick) (json.RawMessage, error) {
 	var m map[string]any
 	if err := json.Unmarshal(raw, &m); err != nil {
 		return nil, fmt.Errorf("nordvpn: decode outbound: %w", err)
 	}
-	m["server"] = pick.Station
-	m["peer_public_key"] = pick.PublicKey
+	if peers, ok := m["peers"].([]any); ok && len(peers) > 0 {
+		p, _ := peers[0].(map[string]any)
+		if p == nil {
+			p = map[string]any{}
+		}
+		p["address"] = pick.Station
+		p["port"] = nordWireGuardPort
+		p["public_key"] = pick.PublicKey
+		peers[0] = p
+		m["peers"] = peers
+	} else {
+		m["server"] = pick.Station
+		m["server_port"] = nordWireGuardPort
+		m["peer_public_key"] = pick.PublicKey
+	}
 	return json.Marshal(m)
+}
+
+// NordServerOf returns the server address of a WireGuard outbound in either shape.
+func NordServerOf(raw []byte) string {
+	var o struct {
+		Server string `json:"server"`
+		Peers  []struct {
+			Address string `json:"address"`
+		} `json:"peers"`
+	}
+	_ = json.Unmarshal(raw, &o)
+	if o.Server == "" && len(o.Peers) > 0 {
+		return o.Peers[0].Address
+	}
+	return o.Server
 }
 
 // NordCountryBrasil is the NordVPN country_id used when swapping local-list outbounds.
 const NordCountryBrasil = 30
 
-// RetargetLocalContent rewrites ONLY the outbound selected by match in a local
-// sing-box JSON content ({"outbounds":[...]} or a bare array): server and
-// peer_public_key point to pick; tag, local_address, mtu etc. stay. When the
-// outbound has no private_key, fallbackKey fills it. Other outbounds and
-// top-level keys are returned byte-identical. It returns the new content plus
-// the old and new raw outbound.
+// RetargetLocalContent rewrites ONLY the WireGuard entry selected by match in a
+// local sing-box JSON content ({"outbounds":[...]}, {"endpoints":[...]} or a
+// bare array): server/peer (either shape, see NordRetarget) point to pick; tag,
+// local_address, mtu etc. stay. When the entry has no private_key, fallbackKey
+// fills it. Other entries and top-level keys are returned byte-identical. It
+// returns the new content plus the old and new raw entry.
 func RetargetLocalContent(content string, match func(json.RawMessage) bool, pick NordPick, fallbackKey string) (string, json.RawMessage, json.RawMessage, error) {
 	var top map[string]json.RawMessage
-	var outs []json.RawMessage
+	var bare []json.RawMessage
 	data := []byte(content)
-	if err := json.Unmarshal(data, &top); err == nil {
-		if err := json.Unmarshal(top["outbounds"], &outs); err != nil {
-			return "", nil, nil, fmt.Errorf("conteúdo local sem outbounds sing-box: %w", err)
+	keys := []string{"outbounds", "endpoints"}
+	if err := json.Unmarshal(data, &top); err != nil {
+		top = nil
+		if err := json.Unmarshal(data, &bare); err != nil {
+			return "", nil, nil, fmt.Errorf("conteúdo local não é JSON sing-box: %w", err)
 		}
-	} else if err := json.Unmarshal(data, &outs); err != nil {
-		return "", nil, nil, fmt.Errorf("conteúdo local não é JSON sing-box: %w", err)
+		keys = []string{""}
 	}
-	idx := -1
-	for i, o := range outs {
-		if match(o) {
-			idx = i
-			break
+	for _, key := range keys {
+		outs := bare
+		if top != nil {
+			rawList, ok := top[key]
+			if !ok {
+				continue
+			}
+			if err := json.Unmarshal(rawList, &outs); err != nil {
+				return "", nil, nil, fmt.Errorf("conteúdo local sem %s sing-box: %w", key, err)
+			}
 		}
-	}
-	if idx < 0 {
-		return "", nil, nil, fmt.Errorf("outbound não encontrado no conteúdo local")
-	}
-	oldRaw := outs[idx]
-	newRaw, err := NordRetarget(oldRaw, pick)
-	if err != nil {
-		return "", nil, nil, err
-	}
-	if fallbackKey != "" {
-		newRaw = withPrivateKeyIfEmpty(newRaw, fallbackKey)
-	}
-	outs[idx] = newRaw
-	var out []byte
-	if top != nil {
-		if top["outbounds"], err = json.Marshal(outs); err != nil {
+		idx := -1
+		for i, o := range outs {
+			if match(o) {
+				idx = i
+				break
+			}
+		}
+		if idx < 0 {
+			continue
+		}
+		oldRaw := outs[idx]
+		newRaw, err := NordRetarget(oldRaw, pick)
+		if err != nil {
 			return "", nil, nil, err
 		}
-		out, err = json.Marshal(top)
-	} else {
-		out, err = json.Marshal(outs)
+		if fallbackKey != "" {
+			newRaw = withPrivateKeyIfEmpty(newRaw, fallbackKey)
+		}
+		outs[idx] = newRaw
+		var out []byte
+		if top != nil {
+			if top[key], err = json.Marshal(outs); err != nil {
+				return "", nil, nil, err
+			}
+			out, err = json.Marshal(top)
+		} else {
+			out, err = json.Marshal(outs)
+		}
+		if err != nil {
+			return "", nil, nil, err
+		}
+		return string(out), oldRaw, newRaw, nil
 	}
-	if err != nil {
-		return "", nil, nil, err
-	}
-	return string(out), oldRaw, newRaw, nil
+	return "", nil, nil, fmt.Errorf("outbound não encontrado no conteúdo local")
 }
 
 func withPrivateKeyIfEmpty(raw json.RawMessage, key string) json.RawMessage {

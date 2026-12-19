@@ -27,7 +27,18 @@ const PublicaPlatformName = "publica"
 type ReservasBackend struct {
 	cp *ControlPlaneService
 	mu sync.Mutex // serializes platform creation
+
+	// Test seams for TrocarIP; nil means the real control-plane implementation.
+	probeEgress func(node.Hash) (string, error)
+	reconnect   func(node.Hash) bool
+	sleep       func(time.Duration)
 }
+
+// Troca de IP: tentativas de probe por túnel e servidores distintos por troca.
+var (
+	trocaEsperas       = []time.Duration{3 * time.Second, 5 * time.Second, 8 * time.Second}
+	trocaMaxServidores = 3
+)
 
 // NewReservasBackend returns the pool/router adapter used by the reservation engine.
 func NewReservasBackend(cp *ControlPlaneService) *ReservasBackend {
@@ -127,21 +138,70 @@ func (b *ReservasBackend) persistSub(sub *subscription.Subscription, content str
 	})
 }
 
-// nodeServer returns the "server" field of a sing-box outbound.
-func nodeServer(raw []byte) string {
-	var o struct {
-		Server string `json:"server"`
+// nodeServer returns the server address of a sing-box WireGuard outbound/endpoint.
+func nodeServer(raw []byte) string { return subscription.NordServerOf(raw) }
+
+func (b *ReservasBackend) probeOnce(h node.Hash) (string, error) {
+	if b.probeEgress != nil {
+		return b.probeEgress(h)
 	}
-	_ = json.Unmarshal(raw, &o)
-	return o.Server
+	res, err := b.cp.ProbeMgr.ProbeEgressSync(h)
+	if err != nil {
+		return "", err
+	}
+	return res.EgressIP, nil
+}
+
+// probeRetry probes the egress of h up to 1+len(trocaEsperas) times, waiting
+// for the WireGuard handshake between attempts.
+func (b *ReservasBackend) probeRetry(h node.Hash, servidor string) (netip.Addr, error) {
+	var lastErr error
+	total := len(trocaEsperas) + 1
+	for i := 0; i < total; i++ {
+		if i > 0 {
+			if b.sleep != nil {
+				b.sleep(trocaEsperas[i-1])
+			} else {
+				time.Sleep(trocaEsperas[i-1])
+			}
+		}
+		ip, err := b.probeOnce(h)
+		if err == nil {
+			var addr netip.Addr
+			if addr, err = netip.ParseAddr(ip); err == nil {
+				return addr, nil
+			}
+		}
+		lastErr = err
+		log.Printf("reservas: trocar-ip node=%s servidor=%s probe %d/%d falhou: %v", h.Hex(), servidor, i+1, total, err)
+	}
+	return netip.Addr{}, lastErr
+}
+
+// snapshotLeases copies every lease (all platforms) pointing at h.
+func (b *ReservasBackend) snapshotLeases(h node.Hash) []model.Lease {
+	var out []model.Lease
+	b.cp.Pool.RangePlatforms(func(p *platform.Platform) bool {
+		b.cp.Router.RangeLeases(p.ID, func(acc string, l routing.Lease) bool {
+			if l.NodeHash == h {
+				out = append(out, model.Lease{PlatformID: p.ID, Account: acc, NodeHash: h.Hex(), EgressIP: l.EgressIP.String(),
+					CreatedAtNs: l.CreatedAtNs, ExpiryNs: l.ExpiryNs, LastAccessedNs: l.LastAccessedNs})
+			}
+			return true
+		})
+		return true
+	})
+	return out
 }
 
 // TrocarIP points a NordVPN node at another recommended server keeping its
 // tag (stable id), measures the new egress IP and moves leases (all platforms)
 // and the routing preference to the new hash. The old tunnel is dropped before
 // the new one is built (never above max_connections). Errors before the swap
-// (e.g. the recommendations API) leave the old node untouched; a failed probe
-// rolls back to the old server.
+// (e.g. the recommendations API) leave the old node untouched. After the swap
+// the egress probe is retried (WireGuard handshake); if it keeps failing the
+// next recommended server is tried (up to trocaMaxServidores). When all fail
+// the old server is restored, reconnected and re-probed before the error returns.
 func (b *ReservasBackend) TrocarIP(hashHex string) (reservas.Troca, error) {
 	cp := b.cp
 	h, err := node.ParseHex(hashHex)
@@ -161,7 +221,7 @@ func (b *ReservasBackend) TrocarIP(hashHex string) (reservas.Troca, error) {
 	if !ok {
 		return reservas.Troca{}, errors.New("node fora da lista gerenciada")
 	}
-	if cp.ProbeMgr == nil || cp.Scheduler == nil || cp.Scheduler.Fetcher == nil {
+	if (b.probeEgress == nil && cp.ProbeMgr == nil) || cp.Scheduler == nil || cp.Scheduler.Fetcher == nil {
 		return reservas.Troca{}, errors.New("probe/scheduler indisponível")
 	}
 	cfg := sub.Nord()
@@ -180,88 +240,118 @@ func (b *ReservasBackend) TrocarIP(hashHex string) (reservas.Troca, error) {
 		used[nodeServer(e.RawOptions)] = true
 		return true
 	})
-	pick, err := subscription.PickNordServer(api, used)
+	picks, err := subscription.PickNordServers(api, used, trocaMaxServidores)
 	if err != nil {
 		return reservas.Troca{}, err
 	}
 	oldRaw := append([]byte(nil), entry.RawOptions...)
-	var newRaw json.RawMessage
-	var oldContent, newContent string
-	if local {
-		oldContent = sub.Content()
-		newContent, _, newRaw, err = subscription.RetargetLocalContent(oldContent,
-			func(r json.RawMessage) bool { return node.HashFromRawOptions(r) == h }, pick, os.Getenv(subscription.NordPrivateKeyEnv))
-	} else {
-		newRaw, err = subscription.NordRetarget(oldRaw, pick)
-	}
-	if err != nil {
-		return reservas.Troca{}, err
-	}
-	newH := node.HashFromRawOptions(newRaw)
+	oldContent := sub.Content()
 	oldIP, pref := entry.GetEgressIP(), cp.Router.NodePref(h)
+	oldLeases := b.snapshotLeases(h)
 
+	cur := h // hash currently installed in the pool
+	var lastErr error
+	for i, pick := range picks {
+		var newRaw json.RawMessage
+		var newContent string
+		if local {
+			newContent, _, newRaw, err = subscription.RetargetLocalContent(oldContent,
+				func(r json.RawMessage) bool { return node.HashFromRawOptions(r) == h }, pick, os.Getenv(subscription.NordPrivateKeyEnv))
+		} else {
+			newRaw, err = subscription.NordRetarget(oldRaw, pick)
+		}
+		if err != nil {
+			lastErr = err
+			if cur == h {
+				return reservas.Troca{}, err
+			}
+			break
+		}
+		newH := node.HashFromRawOptions(newRaw)
+		log.Printf("reservas: trocar-ip %s tentativa %d/%d servidor %s -> %s", h.Hex(), i+1, len(picks), nodeServer(oldRaw), pick.Station)
+		if perr := b.instalar(sub, local, cur, newH, newRaw, newContent, managed, pref); perr != nil {
+			if cur == h {
+				return reservas.Troca{}, perr
+			}
+			lastErr = perr
+			break
+		}
+		cur = newH
+		newIP, perr := b.probeRetry(newH, pick.Station)
+		if perr == nil {
+			b.migrarLeases(h, newH, newIP)
+			return reservas.Troca{
+				HashAntigo: h.Hex(), HashNovo: newH.Hex(), IPAntigo: oldIP.String(), IPNovo: newIP.String(),
+				ServidorAntigo: nodeServer(oldRaw), ServidorNovo: pick.Station,
+			}, nil
+		}
+		lastErr = perr
+	}
+
+	// Rollback: restore the old server, force a reconnect and wait for its egress.
+	if rerr := b.instalar(sub, local, cur, h, oldRaw, oldContent, managed, pref); rerr != nil {
+		log.Printf("reservas: trocar-ip %s rollback: %v", h.Hex(), rerr)
+	}
+	rec := b.reconnect
+	if rec == nil && cp.Reconnect != nil {
+		rec = cp.Reconnect
+	}
+	if rec == nil || !rec(h) {
+		log.Printf("reservas: trocar-ip %s rollback: reconnect do node antigo falhou", h.Hex())
+	}
+	if ip, rerr := b.probeRetry(h, nodeServer(oldRaw)); rerr != nil {
+		log.Printf("reservas: trocar-ip %s rollback: node antigo sem egress: %v", h.Hex(), rerr)
+	} else {
+		for _, l := range oldLeases {
+			l.EgressIP = ip.String()
+			if err := cp.Router.UpsertLease(l); err != nil {
+				log.Printf("reservas: trocar-ip %s religar lease %s/%s: %v", h.Hex(), l.PlatformID, l.Account, err)
+			}
+		}
+	}
+	return reservas.Troca{}, fmt.Errorf("túnel novo sem egress, revertido: %w", lastErr)
+}
+
+// instalar replaces node hash from by to (rawTo/content) in the subscription
+// and pool, carrying the fixed number, managed entry and routing preference.
+func (b *ReservasBackend) instalar(sub *subscription.Subscription, local bool, from, to node.Hash, rawTo json.RawMessage, content string, managed subscription.ManagedNode, pref routing.NodePref) error {
+	cp := b.cp
+	if from == to {
+		return nil
+	}
 	// O número fixo acompanha a saída: transferir antes do novo hash entrar no pool.
 	if cp.Engine != nil {
-		if err := cp.Engine.MoverNumero(h.Hex(), newH.Hex()); err != nil {
-			log.Printf("reservas: mover numero %s -> %s: %v", h.Hex(), newH.Hex(), err)
+		if err := cp.Engine.MoverNumero(from.Hex(), to.Hex()); err != nil {
+			log.Printf("reservas: mover numero %s -> %s: %v", from.Hex(), to.Hex(), err)
 		}
 	}
 	var persistErr error
 	sub.WithOpLock(func() {
 		if local {
-			if persistErr = b.persistSub(sub, newContent); persistErr != nil {
+			if persistErr = b.persistSub(sub, content); persistErr != nil {
 				return
 			}
-			sub.SetContent(newContent)
+			sub.SetContent(content)
 		}
 		mn := sub.ManagedNodes()
-		mn.Delete(h)
-		mn.StoreNode(newH, managed)
-		cp.Pool.RemoveNodeFromSub(h, sub.ID)
-		cp.Pool.AddNodeFromSub(newH, newRaw, sub.ID)
+		mn.Delete(from)
+		mn.StoreNode(to, managed)
+		cp.Pool.RemoveNodeFromSub(from, sub.ID)
+		cp.Pool.AddNodeFromSub(to, rawTo, sub.ID)
 	})
 	if persistErr != nil {
 		if cp.Engine != nil {
-			_ = cp.Engine.MoverNumero(newH.Hex(), h.Hex())
+			_ = cp.Engine.MoverNumero(to.Hex(), from.Hex())
 		}
-		return reservas.Troca{}, fmt.Errorf("persistir conteúdo da subscription: %w", persistErr)
+		return fmt.Errorf("persistir conteúdo da subscription: %w", persistErr)
 	}
-	cp.Router.SetNodePref(newH, pref)
+	cp.Router.SetNodePref(to, pref)
 	if cp.Engine != nil {
-		if err := cp.Engine.UpsertNodeRouting(state.NodeRouting{NodeHash: newH.Hex(), Priority: pref.Priority, Weight: pref.Weight, Tipo: pref.Tipo, Pool: pref.Pool}); err != nil {
-			log.Printf("reservas: persistir pref %s: %v", newH.Hex(), err)
+		if err := cp.Engine.UpsertNodeRouting(state.NodeRouting{NodeHash: to.Hex(), Priority: pref.Priority, Weight: pref.Weight, Tipo: pref.Tipo, Pool: pref.Pool}); err != nil {
+			log.Printf("reservas: persistir pref %s: %v", to.Hex(), err)
 		}
 	}
-
-	res, err := cp.ProbeMgr.ProbeEgressSync(newH)
-	if err == nil {
-		_, err = netip.ParseAddr(res.EgressIP)
-	}
-	if err != nil {
-		sub.WithOpLock(func() {
-			if local {
-				sub.SetContent(oldContent)
-				if err := b.persistSub(sub, oldContent); err != nil {
-					log.Printf("reservas: reverter conteúdo da subscription %s: %v", sub.ID, err)
-				}
-			}
-			mn := sub.ManagedNodes()
-			mn.Delete(newH)
-			mn.StoreNode(h, managed)
-			cp.Pool.RemoveNodeFromSub(newH, sub.ID)
-			cp.Pool.AddNodeFromSub(h, oldRaw, sub.ID)
-		})
-		if cp.Engine != nil {
-			_ = cp.Engine.MoverNumero(newH.Hex(), h.Hex())
-		}
-		return reservas.Troca{}, fmt.Errorf("túnel novo sem egress, revertido: %w", err)
-	}
-	newIP, _ := netip.ParseAddr(res.EgressIP)
-	b.migrarLeases(h, newH, newIP)
-	return reservas.Troca{
-		HashAntigo: h.Hex(), HashNovo: newH.Hex(), IPAntigo: oldIP.String(), IPNovo: newIP.String(),
-		ServidorAntigo: nodeServer(oldRaw), ServidorNovo: pick.Station,
-	}, nil
+	return nil
 }
 
 // migrarLeases repoints every lease of every platform from old to novo.
