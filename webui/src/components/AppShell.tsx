@@ -121,18 +121,18 @@ export function AppShell() {
       <aside className={cn("sidebar", menuOpen && "sidebar-open")}>
         <div className="brand">
           <div className="brand-logo" aria-hidden="true">
-            <img src={logoSrc} alt="Resin Logo" style={{ width: 20, height: 20 }} />
+            <img src={logoSrc} alt="sync-out" style={{ width: 20, height: 20 }} />
           </div>
           <div className="brand-copy">
             <div className="brand-title-row">
-              <p className="brand-title">Resin</p>
+              <p className="brand-title">sync-out</p>
               {version ? (
                 <span className="brand-version" title={version} aria-label={`Version ${version}`}>
                   {version}
                 </span>
               ) : null}
             </div>
-            <p className="brand-subtitle">{t("Pool de proxies fixos de alta performance · Painel de administração")}</p>
+            <p className="brand-subtitle">{"Gateway de saídas"}</p>
           </div>
           <button
             type="button"
