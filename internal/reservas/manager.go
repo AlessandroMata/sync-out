@@ -148,18 +148,18 @@ func (p Pedido) Recusado() *Erro {
 
 // Reserva is the 201 body.
 type Reserva struct {
-	Chave      string `json:"chave"`
-	Conta      string `json:"conta"`
-	Saida      string `json:"saida"`
-	SaidaTag   string `json:"saida_tag"`
-	Numero     int    `json:"numero"`
-	IP         string `json:"ip"`
-	ExpiraEm   string `json:"expira_em"`
-	ProxyURL   string `json:"proxy_url"`
-	Maquina    string `json:"maquina"`
-	VagasPorIP int    `json:"vagas_por_ip"`
-	IntervaloS int    `json:"intervalo_s"`
-	Tipo       string `json:"tipo"`
+	Chave      string  `json:"chave"`
+	Conta      string  `json:"conta"`
+	Saida      string  `json:"saida"`
+	SaidaTag   string  `json:"saida_tag"`
+	Numero     int     `json:"numero"`
+	IP         string  `json:"ip"`
+	ExpiraEm   string  `json:"expira_em"`
+	ProxyURL   string  `json:"proxy_url"`
+	Maquina    string  `json:"maquina"`
+	VagasPorIP int     `json:"vagas_por_ip"`
+	IntervaloS float64 `json:"intervalo_s"`
+	Tipo       string  `json:"tipo"`
 }
 
 type rkey struct{ chave, conta string }

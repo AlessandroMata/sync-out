@@ -22,7 +22,7 @@ type Limites struct {
 	VagasPorIP      int `yaml:"vagas_por_ip" json:"vagas_por_ip"`
 	TetoDiarioPorIP int `yaml:"teto_diario_por_ip" json:"teto_diario_por_ip"`
 	DescansoMinutos int `yaml:"descanso_minutos" json:"descanso_minutos"`
-	IntervaloS      int `yaml:"intervalo_s" json:"intervalo_s"`
+	IntervaloS      float64 `yaml:"intervalo_s" json:"intervalo_s"`
 }
 
 // Saidas restricts which nodes a chave may use.
@@ -39,7 +39,7 @@ type Tribunal struct {
 	VagasPorIP      *int     `yaml:"vagas_por_ip,omitempty" json:"vagas_por_ip,omitempty"`
 	TetoDiarioPorIP *int     `yaml:"teto_diario_por_ip,omitempty" json:"teto_diario_por_ip,omitempty"`
 	DescansoMinutos *int     `yaml:"descanso_minutos,omitempty" json:"descanso_minutos,omitempty"`
-	IntervaloS      *int     `yaml:"intervalo_s,omitempty" json:"intervalo_s,omitempty"`
+	IntervaloS      *float64 `yaml:"intervalo_s,omitempty" json:"intervalo_s,omitempty"`
 	Saidas          *Saidas  `yaml:"saidas,omitempty" json:"saidas,omitempty"`
 	TiposAceitos    []string `yaml:"tipos_aceitos,omitempty" json:"tipos_aceitos"`
 	PoolsAceitos    []string `yaml:"pools_aceitos,omitempty" json:"pools_aceitos"`
@@ -67,6 +67,12 @@ type Efetivo struct {
 }
 
 // DefaultLimites are the built-in "padrao" values.
+// Limites de intervalo_s (segundos, decimal).
+const (
+	IntervaloMin = 0.2
+	IntervaloMax = 60.0
+)
+
 var DefaultLimites = Limites{VagasPorIP: 1, TetoDiarioPorIP: 500, DescansoMinutos: 15, IntervaloS: 5}
 
 var (
@@ -95,8 +101,8 @@ func checkLimites(prefix string, l Limites) error {
 		return fmt.Errorf("%steto_diario_por_ip: deve ser >= 0", prefix)
 	case l.DescansoMinutos < 0:
 		return fmt.Errorf("%sdescanso_minutos: deve ser >= 0", prefix)
-	case l.IntervaloS < 0:
-		return fmt.Errorf("%sintervalo_s: deve ser >= 0", prefix)
+	case l.IntervaloS != 0 && !(l.IntervaloS >= IntervaloMin && l.IntervaloS <= IntervaloMax):
+		return fmt.Errorf("%sintervalo_s: deve ser 0 ou entre %g e %g", prefix, IntervaloMin, IntervaloMax)
 	}
 	return nil
 }
