@@ -1,3 +1,4 @@
+import { createPortal } from "react-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createColumnHelper } from "@tanstack/react-table";
 import { AlertTriangle, Eraser, Globe, MoreHorizontal, Plug, RefreshCw, Sparkles, X, Zap } from "lucide-react";
@@ -320,15 +321,16 @@ function RowMenu({ items }: { items: { label: string; icon: ReactNode; onClick: 
       >
         <MoreHorizontal size={16} />
       </Button>
-      {pos ? (
-        <div className="row-menu-pop" style={{ top: pos.top, right: pos.right }}>
+      {pos ? createPortal(
+        <div className="row-menu-pop" style={{ top: pos.top, right: pos.right }} onClick={(event) => event.stopPropagation()}>
           {items.map((it) => (
             <button key={it.label} type="button" disabled={it.disabled} onClick={() => { setPos(null); it.onClick(); }}>
               {it.icon}
               {it.label}
             </button>
           ))}
-        </div>
+        </div>,
+        document.body,
       ) : null}
     </div>
   );
@@ -821,7 +823,7 @@ export function NodesPage() {
     }),
     col.display({
       id: "traffic",
-      meta: { cls: "col-md" },
+      meta: { cls: "col-md col-trafego" },
       header: t("Tráfego"),
       cell: (info) => {
         const node = info.row.original;
@@ -829,8 +831,9 @@ export function NodesPage() {
         const tx = node.tx_bytes_per_sec ?? 0;
         const busy = rx + tx > 0;
         return (
-          <span style={{ whiteSpace: "nowrap", color: busy ? "var(--success, #16a34a)" : undefined }} title={`↓ ${formatRate(rx)} ↑ ${formatRate(tx)}`}>
-            ↓ {formatRate(rx)} ↑ {formatRate(tx)}
+          <span className="trafego" style={{ color: busy ? "var(--success, #16a34a)" : undefined }} title={`↓ ${formatRate(rx)} ↑ ${formatRate(tx)}`}>
+            <span>↓ {formatRate(rx)}</span>
+            <span>↑ {formatRate(tx)}</span>
           </span>
         );
       },

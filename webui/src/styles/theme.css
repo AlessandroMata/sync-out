@@ -3810,3 +3810,19 @@ a {
     flex-wrap: wrap;
   }
 }
+
+/* Tráfego: coluna de largura fixa; o valor muda sem mexer no resto da tabela */
+.data-table .col-trafego {
+  width: 170px;
+  min-width: 170px;
+  max-width: 170px;
+  white-space: nowrap;
+}
+.data-table .trafego {
+  display: inline-grid;
+  grid-template-columns: 80px 80px;
+  gap: 4px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+}
