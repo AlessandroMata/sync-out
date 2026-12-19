@@ -39,34 +39,34 @@ type SubscriptionEnabledMutation = {
 };
 
 const SUBSCRIPTION_SOURCE_TABS: Array<{ key: SubscriptionSourceType; label: string; hint: string }> = [
-  { key: "remote", label: "远程", hint: "从 HTTP/HTTPS 订阅链接拉取内容" },
-  { key: "local", label: "本地", hint: "直接填写订阅文本，不经过网络拉取" },
-  { key: "nordvpn", label: "NordVPN", hint: "通过 NordVPN 推荐服务器 API 自动生成 WireGuard 节点" },
+  { key: "remote", label: "Remota", hint: "Buscar conteúdo de uma URL de lista HTTP/HTTPS" },
+  { key: "local", label: "Local", hint: "Informar o texto da lista diretamente, sem busca pela rede" },
+  { key: "nordvpn", label: "NordVPN", hint: "Gera nós WireGuard automaticamente pela API de servidores recomendados da NordVPN" },
 ];
 
 const NORD_COUNTRIES = [
-  { id: 30, label: "巴西 (BR)" },
-  { id: 228, label: "美国 (US)" },
-  { id: 172, label: "葡萄牙 (PT)" },
-  { id: 10, label: "阿根廷 (AR)" },
+  { id: 30, label: "Brasil (BR)" },
+  { id: 228, label: "Estados Unidos (US)" },
+  { id: 172, label: "Portugal (PT)" },
+  { id: 10, label: "Argentina (AR)" },
 ] as const;
 
 const SUBSCRIPTION_CHAIN_MODES = [
-  { value: "off", label: "关", shortLabel: "关" },
-  { value: "relay", label: "允许作为线路节点", shortLabel: "线路" },
-  { value: "landing", label: "仅通过线路节点落地", shortLabel: "落地" },
+  { value: "off", label: "Desligado", shortLabel: "Desligado" },
+  { value: "relay", label: "Permitir uso como saída de retransmissão", shortLabel: "Retransmissão" },
+  { value: "landing", label: "Sair somente por saídas de retransmissão", shortLabel: "Saída final" },
 ] as const;
 
 const subscriptionCreateSchema = z.object({
-  name: z.string().trim().min(1, "订阅名称不能为空"),
+  name: z.string().trim().min(1, "O nome da lista não pode estar vazio"),
   source_type: z.enum(["remote", "local", "nordvpn"]),
   url: z.string(),
   content: z.string(),
   private_key: z.string(),
   country_id: z.string(),
   max_connections: z.string(),
-  update_interval: z.string().trim().min(1, "更新间隔不能为空"),
-  ephemeral_node_evict_delay: z.string().trim().min(1, "临时节点驱逐延迟不能为空"),
+  update_interval: z.string().trim().min(1, "O intervalo de atualização não pode estar vazio"),
+  ephemeral_node_evict_delay: z.string().trim().min(1, "O atraso de remoção de saídas temporárias não pode estar vazio"),
   enabled: z.boolean(),
   ephemeral: z.boolean(),
   incremental_alive_nodes: z.boolean(),
@@ -80,22 +80,22 @@ const subscriptionCreateSchema = z.object({
   if (value.source_type === "nordvpn") {
     const max = Number(value.max_connections);
     if (!Number.isInteger(max) || max < 1 || max > 10) {
-      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["max_connections"], message: "连接数必须是 1 到 10 的整数" });
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["max_connections"], message: "As conexões devem ser um inteiro de 1 a 10" });
     }
     return;
   }
   if (value.source_type === "remote") {
     if (!url) {
-      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["url"], message: "URL 不能为空" });
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["url"], message: "A URL não pode estar vazia" });
       return;
     }
     if (!(url.startsWith("http://") || url.startsWith("https://"))) {
-      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["url"], message: "URL 必须是 http/https 地址" });
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["url"], message: "A URL deve ser um endereço http/https" });
     }
     return;
   }
   if (!content) {
-    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["content"], message: "订阅内容不能为空" });
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["content"], message: "O conteúdo da lista não pode estar vazio" });
   }
 });
 
@@ -107,12 +107,12 @@ type SubscriptionChainMode = SubscriptionEditForm["chain_mode"];
 const EMPTY_SUBSCRIPTIONS: Subscription[] = [];
 const PAGE_SIZE_OPTIONS = [10, 20, 50, 100, 200, 500] as const;
 const LOCAL_SOURCE_UPDATE_INTERVAL = "12h";
-const SUBSCRIPTION_DISABLE_HINT = "禁用订阅后，相关节点不会参与平台路由、健康统计或自动探测。";
-const SUBSCRIPTION_DEFAULT_ROUTING_HINT = "默认不被平台路由，只有平台明确在正则过滤规则匹配到此订阅的节点才接受路由。";
-const SUBSCRIPTION_EPHEMERAL_HINT = "临时订阅的非健康节点会在一段时间后被自动删除。订阅本身不会被删除。";
-const SUBSCRIPTION_INCREMENTAL_HINT = "开启后刷新时保留当前仍存活的旧节点，仅清理失效旧节点，并合并新订阅内容；关闭后仅保留刷新后的订阅内容。";
-const SUBSCRIPTION_CHAIN_HINT = "线路节点负责中转，落地节点负责最终出口。节点属于多个订阅时，线路节点设置优先。";
-const SUBSCRIPTION_CHAIN_CHANGE_HINT = "修改链式代理角色可能中断已有连接。";
+const SUBSCRIPTION_DISABLE_HINT = "Ao desativar uma lista de saídas, as saídas associadas não participam do roteamento de plataformas, das estatísticas de saúde nem da sondagem automática.";
+const SUBSCRIPTION_DEFAULT_ROUTING_HINT = "Excluída do roteamento de plataformas por padrão; as saídas só são aceitas quando explicitamente correspondidas pelas regras regex da plataforma.";
+const SUBSCRIPTION_EPHEMERAL_HINT = "As saídas não saudáveis de listas temporárias são removidas automaticamente após um tempo. A lista em si não é excluída.";
+const SUBSCRIPTION_INCREMENTAL_HINT = "Quando ativado, a atualização mantém as saídas antigas que ainda estão ativas, remove apenas as antigas inválidas e mescla o novo conteúdo da lista. Quando desativado, mantém apenas o conteúdo atualizado da lista.";
+const SUBSCRIPTION_CHAIN_HINT = "Saídas de retransmissão fazem o trânsito; saídas finais fazem a conexão de saída. Para saídas que pertencem a várias listas, a configuração de retransmissão tem prioridade.";
+const SUBSCRIPTION_CHAIN_CHANGE_HINT = "Alterar o papel na cadeia de proxies pode interromper conexões existentes.";
 
 function extractHostname(url: string): string {
   try {
@@ -139,7 +139,7 @@ function SubscriptionChainSwitch({ subscription, onModeChange }: {
   return (
     <fieldset
       className="segmented-control subscription-chain-switch"
-      aria-label={`${t("链式代理")} · ${subscription.name}`}
+      aria-label={`Cadeia de proxies · ${subscription.name}`}
       aria-busy={mutation.isPending}
       aria-disabled={mutation.isPending}
       title={`${t(SUBSCRIPTION_CHAIN_HINT)} ${t(SUBSCRIPTION_CHAIN_CHANGE_HINT)}`}
@@ -197,7 +197,7 @@ function sourceTypeLabel(sourceType: SubscriptionSourceType): string {
   if (sourceType === "nordvpn") {
     return "NordVPN";
   }
-  return sourceType === "local" ? "本地" : "远程";
+  return sourceType === "local" ? "Local" : "Remota";
 }
 
 function parseEnabledFilter(value: EnabledFilter): boolean | undefined {
@@ -231,17 +231,17 @@ function NordFields({
     <>
       <div className="field-group field-span-2">
         <label className="field-label" htmlFor={`${idPrefix}-sub-nord-key`}>
-          {t("NordVPN 私钥")}
+          {t("Chave privada NordVPN")}
         </label>
         <p id={`${idPrefix}-sub-nord-key`} className="field-hint">
           {keyConfigured
-            ? t("由环境变量设置 (RESIN_NORDVPN_PRIVATE_KEY)")
-            : t("未设置：请配置环境变量 RESIN_NORDVPN_PRIVATE_KEY")}
+            ? t("Definida por variável de ambiente (RESIN_NORDVPN_PRIVATE_KEY)")
+            : t("Não definida: configure a variável de ambiente RESIN_NORDVPN_PRIVATE_KEY")}
         </p>
       </div>
       <div className="field-group">
         <label className="field-label" htmlFor={`${idPrefix}-sub-nord-country`}>
-          {t("国家")}
+          {t("País")}
         </label>
         <Select id={`${idPrefix}-sub-nord-country`} {...form.register("country_id")}>
           {NORD_COUNTRIES.map((c) => (
@@ -253,7 +253,7 @@ function NordFields({
       </div>
       <div className="field-group">
         <label className="field-label" htmlFor={`${idPrefix}-sub-nord-max`}>
-          {t("最大连接数 (1-10)")}
+          {t("Máx. de conexões (1-10)")}
         </label>
         <Input
           id={`${idPrefix}-sub-nord-max`}
@@ -289,13 +289,13 @@ export function SubscriptionPage() {
   const queryClient = useQueryClient();
   const enabledValue = parseEnabledFilter(enabledFilter);
   const subscriptionContentPlaceholder = [
-    t("支持格式："),
-    t("sing-box / Clash|Mihomo / URI（vmess:// vless:// trojan:// ss:// ...）或他们的 base64 格式"),
+    t("Formatos suportados:"),
+    t("sing-box / Clash|Mihomo / URI (vmess:// vless:// trojan:// ss:// ...) ou seus equivalentes em base64"),
     "",
-    t("HTTP/HTTPS/SOCKS 示例："),
-    t("1.2.3.4:8080:user:pass （HTTP 认证代理）"),
-    t("http://user:pass@1.2.3.4:8080（HTTP 认证代理）"),
-    t("https://user:pass@example.com:8443?sni=example.com（HTTPS + SNI）"),
+    t("Exemplos HTTP/HTTPS/SOCKS:"),
+    t("1.2.3.4:8080:user:pass (proxy HTTP autenticado)"),
+    t("http://user:pass@1.2.3.4:8080 (proxy HTTP autenticado)"),
+    t("https://user:pass@example.com:8443?sni=example.com (HTTPS + SNI)"),
     t("socks5://user:pass@1.2.3.4:1080"),
     t("socks5h://user:pass@example.com:1080"),
   ].join("\n");
@@ -461,7 +461,7 @@ export function SubscriptionPage() {
         provedor: "",
         chain_mode: "off",
       });
-      showToast("success", t("订阅 {{name}} 创建成功", { name: created.name }));
+      showToast("success", t("Lista de saídas {{name}} criada", { name: created.name }));
     },
     onError: (error) => {
       showToast("error", formatApiErrorMessage(error, t));
@@ -471,7 +471,7 @@ export function SubscriptionPage() {
   const updateMutation = useMutation({
     mutationFn: async (formData: SubscriptionEditForm) => {
       if (!selectedSubscription) {
-        throw new Error("请选择要编辑的订阅");
+        throw new Error("Selecione uma lista de saídas para editar");
       }
 
       const payload = {
@@ -500,7 +500,7 @@ export function SubscriptionPage() {
       updateSubscriptionCache(updated);
       await invalidateSubscriptionsAndNodes();
       setSelectedSubscriptionId(updated.id);
-      showToast("success", t("订阅 {{name}} 已更新", { name: updated.name }));
+      showToast("success", t("Lista de saídas {{name}} atualizada", { name: updated.name }));
     },
     onError: (error) => {
       showToast("error", formatApiErrorMessage(error, t));
@@ -518,7 +518,7 @@ export function SubscriptionPage() {
         setSelectedSubscriptionId("");
         setDrawerOpen(false);
       }
-      showToast("success", t("订阅 {{name}} 已删除", { name: deleted.name }));
+      showToast("success", t("Lista de saídas {{name}} excluída", { name: deleted.name }));
     },
     onError: (error) => {
       showToast("error", formatApiErrorMessage(error, t));
@@ -534,7 +534,7 @@ export function SubscriptionPage() {
     },
     onSuccess: async (subscription) => {
       await invalidateSubscriptions();
-      showToast("success", t("订阅 {{name}} 已手动刷新", { name: subscription.name }));
+      showToast("success", t("Lista de saídas {{name}} atualizada manualmente", { name: subscription.name }));
     },
     onError: (error) => {
       showToast("error", formatApiErrorMessage(error, t));
@@ -550,8 +550,8 @@ export function SubscriptionPage() {
       showToast(
         "success",
         enabled
-          ? t("订阅 {{name}} 已启用", { name: updated.name })
-          : t("订阅 {{name}} 已禁用", { name: updated.name }),
+          ? t("Lista de saídas {{name}} ativada", { name: updated.name })
+          : t("Lista de saídas {{name}} desativada", { name: updated.name }),
       );
     },
     onError: (error) => {
@@ -622,10 +622,10 @@ export function SubscriptionPage() {
     onSuccess: async ({ subscription, cleanedCount }) => {
       await invalidateSubscriptionsAndNodes();
       if (cleanedCount > 0) {
-        showToast("success", t("订阅 {{name}} 已清理 {{count}} 个节点", { name: subscription.name, count: cleanedCount }));
+        showToast("success", t("Lista de saídas {{name}}: {{count}} saídas limpas", { name: subscription.name, count: cleanedCount }));
         return;
       }
-      showToast("success", t("订阅 {{name}} 没有可清理的熔断或异常节点", { name: subscription.name }));
+      showToast("success", t("A lista de saídas {{name}} não tem saídas com circuito aberto ou com erro para limpar", { name: subscription.name }));
     },
     onError: (error) => {
       showToast("error", formatApiErrorMessage(error, t));
@@ -663,7 +663,7 @@ export function SubscriptionPage() {
   });
 
   const handleDelete = useCallback(async (subscription: Subscription) => {
-    const confirmed = window.confirm(t("确认删除订阅 {{name}}？关联节点会被清理。", { name: subscription.name }));
+    const confirmed = window.confirm(t("Excluir a lista de saídas {{name}}? As saídas associadas serão limpas.", { name: subscription.name }));
     if (!confirmed) {
       return;
     }
@@ -671,7 +671,7 @@ export function SubscriptionPage() {
   }, [deleteSubscriptionMutateAsync, t]);
 
   const handleCleanupCircuitOpenNodes = async (subscription: Subscription) => {
-    const confirmed = window.confirm(t("确认立即清理订阅 {{name}} 中的熔断或异常节点？", { name: subscription.name }));
+    const confirmed = window.confirm(t("Limpar agora as saídas com circuito aberto ou com erro da lista de saídas {{name}}?", { name: subscription.name }));
     if (!confirmed) {
       return;
     }
@@ -720,7 +720,7 @@ export function SubscriptionPage() {
         queryClient.invalidateQueries({ queryKey: ["subscriptions"] }),
         queryClient.invalidateQueries({ queryKey: ["nodes"] }),
       ]);
-      showToast("success", t("订阅 {{name}} 已更新", { name: updated.name }));
+      showToast("success", t("Lista de saídas {{name}} atualizada", { name: updated.name }));
     } catch (error) {
       showToast("error", formatApiErrorMessage(error, t));
       throw error;
@@ -738,11 +738,11 @@ export function SubscriptionPage() {
   const subColumns = useMemo(
     () => [
       col.accessor("name", {
-        header: t("名称"),
+        header: t("Nome"),
         cell: (info) => <p className="subscriptions-name-cell">{info.getValue()}</p>,
       }),
       col.accessor("url", {
-        header: t("订阅源"),
+        header: t("Fonte da lista"),
         cell: (info) => {
           const s = info.row.original;
           if (s.source_type === "nordvpn") {
@@ -754,8 +754,8 @@ export function SubscriptionPage() {
           }
           if (s.source_type === "local") {
             return (
-              <p className="subscriptions-url-cell" title={t("本地订阅")}>
-                {t("本地订阅")}
+              <p className="subscriptions-url-cell" title={t("Lista local")}>
+                {t("Lista local")}
               </p>
             );
           }
@@ -767,12 +767,12 @@ export function SubscriptionPage() {
         },
       }),
       col.accessor("update_interval", {
-        header: t("更新间隔"),
+        header: t("Intervalo de atualização"),
         cell: (info) => formatGoDuration(info.getValue()),
       }),
       col.display({
         id: "node_count",
-        header: t("节点数"),
+        header: t("Número de saídas"),
         cell: (info) => {
           const s = info.row.original;
           return `${s.healthy_node_count} / ${s.node_count}`;
@@ -780,41 +780,41 @@ export function SubscriptionPage() {
       }),
       col.display({
         id: "status",
-        header: t("刷新状态"),
+        header: t("Atualizar status"),
         cell: (info) => {
           const s = info.row.original;
           return (
             <div className="subscriptions-status-cell">
               {!displayedEnabledState(s) ? (
-                <Badge variant="muted">{t("已禁用")}</Badge>
+                <Badge variant="muted">{t("Desativado")}</Badge>
               ) : s.last_error ? (
-                <Badge variant="danger">{t("错误")}</Badge>
+                <Badge variant="danger">{t("Erro")}</Badge>
               ) : s.last_checked ? (
-                <Badge variant="success">{t("正常")}</Badge>
+                <Badge variant="success">{t("Normal")}</Badge>
               ) : (
-                <Badge variant="muted">{t("检查中")}</Badge>
+                <Badge variant="muted">{t("Verificando")}</Badge>
               )}
             </div>
           );
         },
       }),
       col.accessor("last_checked", {
-        header: t("上次检查"),
+        header: t("Última verificação"),
         cell: (info) => formatRelativeTime(info.getValue() || ""),
       }),
       col.accessor("last_updated", {
-        header: t("上次更新"),
+        header: t("Última atualização"),
         cell: (info) => formatRelativeTime(info.getValue() || ""),
       }),
       col.display({
         id: "enabled",
-        header: t("启用"),
+        header: t("Ativado"),
         cell: (info) => {
           const s = info.row.original;
           const enabled = displayedEnabledState(s);
           const toggleLabel = enabled
-            ? t("停用订阅 {{name}}", { name: s.name })
-            : t("启用订阅 {{name}}", { name: s.name });
+            ? t("Desativar lista de saídas {{name}}", { name: s.name })
+            : t("Ativar lista de saídas {{name}}", { name: s.name });
           return (
             <div className="subscription-enabled-cell" title={toggleLabel} onClick={(event) => event.stopPropagation()}>
               <Switch
@@ -829,14 +829,14 @@ export function SubscriptionPage() {
       }),
       col.display({
         id: "chain_mode",
-        header: t("链式代理"),
+        header: t("Cadeia de proxies"),
         cell: (info) => (
           <SubscriptionChainSwitch subscription={info.row.original} onModeChange={handleChainModeChange} />
         ),
       }),
       col.display({
         id: "actions",
-        header: t("操作"),
+        header: t("Ações"),
         cell: (info) => {
           const s = info.row.original;
           return (
@@ -844,12 +844,12 @@ export function SubscriptionPage() {
               <Link
                 className="btn btn-ghost btn-sm"
                 to={`/nodes?subscription_id=${encodeURIComponent(s.id)}`}
-                title={t("预览节点池")}
-                aria-label={t("预览订阅 {{name}} 的节点池", { name: s.name })}
+                title={t("Pré-visualizar pool de saídas")}
+                aria-label={t("Pré-visualizar pool de saídas da lista {{name}}", { name: s.name })}
               >
                 <Eye size={14} />
               </Link>
-              <Button size="sm" variant="ghost" onClick={() => openDrawer(s)} title={t("编辑")}>
+              <Button size="sm" variant="ghost" onClick={() => openDrawer(s)} title={t("Editar")}>
                 <Pencil size={14} />
               </Button>
               <Button
@@ -857,7 +857,7 @@ export function SubscriptionPage() {
                 variant="ghost"
                 onClick={() => void handleRefresh(s)}
                 disabled={isRefreshPending(s.id)}
-                title={t("刷新")}
+                title={t("Atualizar")}
               >
                 <RefreshCw size={14} />
               </Button>
@@ -866,7 +866,7 @@ export function SubscriptionPage() {
                 variant="ghost"
                 onClick={() => void handleDelete(s)}
                 disabled={isDeletePending}
-                title={t("删除")}
+                title={t("Excluir")}
                 style={{ color: "var(--delete-btn-color, #c27070)" }}
               >
                 <Trash2 size={14} />
@@ -895,8 +895,8 @@ export function SubscriptionPage() {
     <section className="platform-page">
       <header className="module-header">
         <div>
-          <h2>{t("订阅管理")}</h2>
-          <p className="module-description">{t("保障订阅按计划更新，异常时可一键刷新。")}</p>
+          <h2>{t("Listas de saídas")}</h2>
+          <p className="module-description">{t("Mantenha as listas atualizadas conforme o agendamento; atualize com um clique quando houver anomalia.")}</p>
         </div>
       </header>
 
@@ -905,8 +905,8 @@ export function SubscriptionPage() {
       <Card className="platform-list-card platform-directory-card">
         <div className="list-card-header">
           <div>
-            <h3>{t("订阅列表")}</h3>
-            <p>{t("共 {{count}} 个订阅", { count: totalSubscriptions })}</p>
+            <h3>{t("Listas de saídas")}</h3>
+            <p>{t("{{count}} listas de saídas", { count: totalSubscriptions })}</p>
           </div>
           <div style={{ display: "flex", gap: "0.5rem", alignItems: "center" }}>
             <label className="subscription-inline-filter" htmlFor="sub-status-filter" style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
@@ -919,16 +919,16 @@ export function SubscriptionPage() {
                   setPage(0);
                 }}
               >
-                <option value="all">{t("全部")}</option>
-                <option value="enabled">{t("仅启用")}</option>
-                <option value="disabled">{t("仅禁用")}</option>
+                <option value="all">{t("Todos")}</option>
+                <option value="enabled">{t("Somente ativados")}</option>
+                <option value="disabled">{t("Somente desativados")}</option>
               </Select>
             </label>
             <label className="search-box" htmlFor="subscription-search" style={{ maxWidth: 200, margin: 0, gap: 6 }}>
               <Search size={16} />
               <Input
                 id="subscription-search"
-                placeholder={t("搜索订阅")}
+                placeholder={t("Buscar listas de saídas")}
                 value={search}
                 onChange={(event) => {
                   setSearch(event.target.value);
@@ -943,7 +943,7 @@ export function SubscriptionPage() {
               onClick={() => setCreateModalOpen(true)}
             >
               <Plus size={16} />
-              {t("新建")}
+              {t("Criar")}
             </Button>
             <Button
               variant="secondary"
@@ -952,14 +952,14 @@ export function SubscriptionPage() {
               disabled={subscriptionsQuery.isFetching}
             >
               <RefreshCw size={16} className={subscriptionsQuery.isFetching ? "spin" : undefined} />
-              {t("刷新")}
+              {t("Atualizar")}
             </Button>
           </div>
         </div>
       </Card>
 
       <Card className="platform-cards-container subscriptions-table-card">
-        {subscriptionsQuery.isLoading ? <p className="muted">{t("正在加载订阅数据...")}</p> : null}
+        {subscriptionsQuery.isLoading ? <p className="muted">{t("Carregando dados das listas de saídas...")}</p> : null}
 
         {subscriptionsQuery.isError ? (
           <div className="callout callout-error">
@@ -971,7 +971,7 @@ export function SubscriptionPage() {
         {!subscriptionsQuery.isLoading && !subscriptions.length ? (
           <div className="empty-box">
             <Sparkles size={16} />
-            <p>{t("没有匹配的订阅")}</p>
+            <p>{t("Nenhuma lista de saídas corresponde")}</p>
           </div>
         ) : null}
 
@@ -1001,7 +1001,7 @@ export function SubscriptionPage() {
           className="drawer-overlay"
           role="dialog"
           aria-modal="true"
-          aria-label={t("编辑订阅 {{name}}", { name: selectedSubscription.name })}
+          aria-label={t("Editar lista de saídas {{name}}", { name: selectedSubscription.name })}
           onClick={() => setDrawerOpen(false)}
         >
           <Card className="drawer-panel" onClick={(event) => event.stopPropagation()}>
@@ -1014,7 +1014,7 @@ export function SubscriptionPage() {
                 <Button
                   variant="ghost"
                   size="sm"
-                  aria-label={t("关闭编辑面板")}
+                  aria-label={t("Fechar painel de edição")}
                   onClick={() => setDrawerOpen(false)}
                 >
                   <X size={16} />
@@ -1024,33 +1024,33 @@ export function SubscriptionPage() {
             <div className="platform-drawer-layout">
               <section className="platform-drawer-section">
                 <div className="platform-drawer-section-head">
-                  <h4>{t("订阅配置")}</h4>
+                  <h4>{t("Configuração da lista de saídas")}</h4>
                   <p>
                     {editSourceType === "local"
-                      ? t("更新本地订阅配置、刷新周期与状态开关后点击保存。")
-                      : t("更新 URL、刷新周期与状态开关后点击保存。")}
+                      ? t("Atualize a configuração da lista local, o intervalo de atualização e a chave de ativação e salve.")
+                      : t("Atualize a URL, o intervalo de atualização e a chave de ativação e salve.")}
                   </p>
                 </div>
 
                 <div className="stats-grid">
                   <div>
-                    <span>{t("创建时间")}</span>
+                    <span>{t("Criado em")}</span>
                     <p>{formatDateTime(selectedSubscription.created_at)}</p>
                   </div>
                   <div>
-                    <span>{t("上次检查")}</span>
+                    <span>{t("Última verificação")}</span>
                     <p>{formatDateTime(selectedSubscription.last_checked || "")}</p>
                   </div>
                   <div>
-                    <span>{t("上次更新")}</span>
+                    <span>{t("Última atualização")}</span>
                     <p>{formatDateTime(selectedSubscription.last_updated || "")}</p>
                   </div>
                 </div>
 
                 {selectedSubscription.last_error ? (
-                  <div className="callout callout-error">{t("最近错误：{{message}}", { message: selectedSubscription.last_error })}</div>
+                  <div className="callout callout-error">{t("Erro recente: {{message}}", { message: selectedSubscription.last_error })}</div>
                 ) : (
-                  <div className="callout callout-success">{t("最近一次刷新无错误")}</div>
+                  <div className="callout callout-success">{t("A última atualização não teve erros")}</div>
                 )}
 
                 <form className="form-grid" onSubmit={onEditSubmit}>
@@ -1058,7 +1058,7 @@ export function SubscriptionPage() {
 
                   <div className="subscription-switch-item field-span-2">
                     <label className="subscription-switch-label" htmlFor="edit-sub-enabled">
-                      <span>{t("启用")}</span>
+                      <span>{t("Ativado")}</span>
                       <span
                         className="subscription-info-icon"
                         title={t(SUBSCRIPTION_DISABLE_HINT)}
@@ -1073,7 +1073,7 @@ export function SubscriptionPage() {
 
                   <div className="field-group">
                     <label className="field-label" htmlFor="edit-sub-name">
-                      {t("订阅名称")}
+                      {t("Nome da lista de saídas")}
                     </label>
                     <Input
                       id="edit-sub-name"
@@ -1087,7 +1087,7 @@ export function SubscriptionPage() {
 
                   <div className="field-group">
                     <label className="field-label" htmlFor="edit-sub-source-type">
-                      {t("订阅类型")}
+                      {t("Tipo de lista")}
                     </label>
                     <Input
                       id="edit-sub-source-type"
@@ -1102,7 +1102,7 @@ export function SubscriptionPage() {
                   ) : editSourceType === "remote" ? (
                     <div className="field-group field-span-2">
                       <label className="field-label" htmlFor="edit-sub-url">
-                        {t("订阅链接")}
+                        {t("URL da lista de saídas")}
                       </label>
                       <Input id="edit-sub-url" invalid={Boolean(editForm.formState.errors.url)} {...editForm.register("url")} />
                       {editForm.formState.errors.url?.message ? (
@@ -1112,7 +1112,7 @@ export function SubscriptionPage() {
                   ) : (
                     <div className="field-group field-span-2">
                       <label className="field-label" htmlFor="edit-sub-content">
-                        {t("订阅内容")}
+                        {t("Conteúdo da lista")}
                       </label>
                       <Textarea
                         id="edit-sub-content"
@@ -1131,11 +1131,11 @@ export function SubscriptionPage() {
                     {editSourceType !== "local" ? (
                       <div className="field-group">
                         <label className="field-label" htmlFor="edit-sub-interval">
-                          {t("更新间隔")}
+                          {t("Intervalo de atualização")}
                         </label>
                         <Input
                           id="edit-sub-interval"
-                          placeholder={t("例如 12h")}
+                          placeholder={t("ex.: 12h")}
                           invalid={Boolean(editForm.formState.errors.update_interval)}
                           {...editForm.register("update_interval")}
                         />
@@ -1147,7 +1147,7 @@ export function SubscriptionPage() {
 
                     <div className={editSourceType === "local" ? "subscription-switch-item field-span-2" : "subscription-switch-item"}>
                       <label className="subscription-switch-label" htmlFor="edit-sub-incremental-alive-nodes">
-                        <span>{t("存活节点增量模式")}</span>
+                        <span>{t("Modo incremental de saídas ativas")}</span>
                         <span
                           className="subscription-info-icon"
                           title={t(SUBSCRIPTION_INCREMENTAL_HINT)}
@@ -1162,7 +1162,7 @@ export function SubscriptionPage() {
 
                     <div className="subscription-switch-item">
                       <label className="subscription-switch-label" htmlFor="edit-sub-ephemeral">
-                        <span>{t("临时订阅")}</span>
+                        <span>{t("Lista temporária")}</span>
                         <span
                           className="subscription-info-icon"
                           title={t(SUBSCRIPTION_EPHEMERAL_HINT)}
@@ -1177,11 +1177,11 @@ export function SubscriptionPage() {
 
                     <div className="field-group">
                       <label className="field-label" htmlFor="edit-sub-ephemeral-evict-delay">
-                        {t("临时节点驱逐延迟")}
+                        {t("Atraso de remoção de saída temporária")}
                       </label>
                       <Input
                         id="edit-sub-ephemeral-evict-delay"
-                        placeholder={t("例如 72h")}
+                        placeholder={t("ex.: 72h")}
                         invalid={Boolean(editForm.formState.errors.ephemeral_node_evict_delay)}
                         disabled={!editEphemeral}
                         {...editForm.register("ephemeral_node_evict_delay")}
@@ -1193,7 +1193,7 @@ export function SubscriptionPage() {
 
                     <div className="subscription-switch-item">
                       <label className="subscription-switch-label" htmlFor="edit-sub-default-routing-disabled">
-                        <span>{t("默认不被平台路由")}</span>
+                        <span>{t("Excluída do roteamento de plataformas por padrão")}</span>
                         <span
                           className="subscription-info-icon"
                           title={t(SUBSCRIPTION_DEFAULT_ROUTING_HINT)}
@@ -1208,7 +1208,7 @@ export function SubscriptionPage() {
 
                     <div className="field-group">
 
-                      <label className="field-label" htmlFor="edit-sub-tipo">{t("出口类型")}</label>
+                      <label className="field-label" htmlFor="edit-sub-tipo">{t("Tipo de saída")}</label>
 
                       <Select id="edit-sub-tipo" {...editForm.register("tipo")}>
 
@@ -1224,13 +1224,13 @@ export function SubscriptionPage() {
 
 
                     <div className="field-group">
-                      <label className="field-label" htmlFor="edit-sub-provedor">{t("供应商标签")}</label>
+                      <label className="field-label" htmlFor="edit-sub-provedor">{t("Rótulo do provedor")}</label>
                       <Input id="edit-sub-provedor" placeholder="nordvpn" {...editForm.register("provedor")} />
                     </div>
 
                     <div className="field-group">
                       <label className="field-label field-label-with-info" htmlFor="edit-sub-chain-mode">
-                        <span>{t("链式代理")}</span>
+                        <span>{t("Cadeia de proxies")}</span>
                         <span
                           className="subscription-info-icon"
                           title={`${t(SUBSCRIPTION_CHAIN_HINT)} ${t(SUBSCRIPTION_CHAIN_CHANGE_HINT)}`}
@@ -1257,7 +1257,7 @@ export function SubscriptionPage() {
 
                   <div className="platform-config-actions">
                     <Button type="submit" disabled={updateMutation.isPending}>
-                      {updateMutation.isPending ? t("保存中...") : t("保存配置")}
+                      {updateMutation.isPending ? t("Salvando...") : t("Salvar configuração")}
                     </Button>
                   </div>
                 </form>
@@ -1265,49 +1265,49 @@ export function SubscriptionPage() {
 
               <section className="platform-drawer-section platform-ops-section">
                 <div className="platform-drawer-section-head">
-                  <h4>{t("运维操作")}</h4>
+                  <h4>{t("Operações")}</h4>
                 </div>
 
                 <div className="platform-ops-list">
                   <div className="platform-op-item">
                     <div className="platform-op-copy">
-                      <h5>{t("手动刷新")}</h5>
-                      <p className="platform-op-hint">{t("立即刷新订阅并同步节点。")}</p>
+                      <h5>{t("Atualização manual")}</h5>
+                      <p className="platform-op-hint">{t("Atualizar a lista agora e sincronizar as saídas.")}</p>
                     </div>
                     <Button
                       variant="secondary"
                       onClick={() => void handleRefresh(selectedSubscription)}
                       disabled={isRefreshPending(selectedSubscription.id)}
                     >
-                      {isRefreshPending(selectedSubscription.id) ? t("刷新中...") : t("立即刷新")}
+                      {isRefreshPending(selectedSubscription.id) ? t("Atualizando...") : t("Atualizar agora")}
                     </Button>
                   </div>
 
                   <div className="platform-op-item">
                     <div className="platform-op-copy">
-                      <h5>{t("清理失效节点")}</h5>
-                      <p className="platform-op-hint">{t("立即清理当前熔断，或出错的节点。")}</p>
+                      <h5>{t("Limpar saídas inválidas")}</h5>
+                      <p className="platform-op-hint">{t("Limpe imediatamente as saídas com circuito aberto ou com erro.")}</p>
                     </div>
                     <Button
                       variant="secondary"
                       onClick={() => void handleCleanupCircuitOpenNodes(selectedSubscription)}
                       disabled={cleanupCircuitOpenNodesMutation.isPending}
                     >
-                      {cleanupCircuitOpenNodesMutation.isPending ? t("清理中...") : t("立即清理")}
+                      {cleanupCircuitOpenNodesMutation.isPending ? t("Limpando...") : t("Limpar agora")}
                     </Button>
                   </div>
 
                   <div className="platform-op-item">
                     <div className="platform-op-copy">
-                      <h5>{t("删除订阅")}</h5>
-                      <p className="platform-op-hint">{t("删除订阅并清理关联节点，操作不可撤销。")}</p>
+                      <h5>{t("Excluir lista de saídas")}</h5>
+                      <p className="platform-op-hint">{t("Exclua a lista de saídas e limpe as saídas associadas. Esta ação não pode ser desfeita.")}</p>
                     </div>
                     <Button
                       variant="danger"
                       onClick={() => void handleDelete(selectedSubscription)}
                       disabled={deleteMutation.isPending}
                     >
-                      {deleteMutation.isPending ? t("删除中...") : t("删除订阅")}
+                      {deleteMutation.isPending ? t("Excluindo...") : t("Excluir lista de saídas")}
                     </Button>
                   </div>
                 </div>
@@ -1321,7 +1321,7 @@ export function SubscriptionPage() {
         <div className="modal-overlay" role="dialog" aria-modal="true">
           <Card className="modal-card">
             <div className="modal-header">
-              <h3>{t("新建订阅")}</h3>
+              <h3>{t("Nova lista de saídas")}</h3>
               <Button variant="ghost" size="sm" onClick={() => setCreateModalOpen(false)}>
                 <X size={16} />
               </Button>
@@ -1332,7 +1332,7 @@ export function SubscriptionPage() {
 
               <div className="subscription-switch-item field-span-2">
                 <label className="subscription-switch-label" htmlFor="create-sub-enabled">
-                  <span>{t("启用")}</span>
+                  <span>{t("Ativado")}</span>
                   <span
                     className="subscription-info-icon"
                     title={t(SUBSCRIPTION_DISABLE_HINT)}
@@ -1347,7 +1347,7 @@ export function SubscriptionPage() {
 
               <div className="field-group field-span-2">
                 <label className="field-label" htmlFor="create-sub-name">
-                  {t("订阅名称")}
+                  {t("Nome da lista de saídas")}
                 </label>
                 <Input
                   id="create-sub-name"
@@ -1360,8 +1360,8 @@ export function SubscriptionPage() {
               </div>
 
               <div className="field-group field-span-2">
-                <label className="field-label">{t("订阅来源")}</label>
-                <div className="segmented-control platform-detail-tabs" role="tablist" aria-label={t("订阅来源类型")}>
+                <label className="field-label">{t("Origem da lista de saídas")}</label>
+                <div className="segmented-control platform-detail-tabs" role="tablist" aria-label={t("Tipo de origem da lista")}>
                   {SUBSCRIPTION_SOURCE_TABS.map((tab) => {
                     const selected = createSourceType === tab.key;
                     return (
@@ -1386,7 +1386,7 @@ export function SubscriptionPage() {
               ) : createSourceType === "remote" ? (
                 <div className="field-group field-span-2">
                   <label className="field-label" htmlFor="create-sub-url">
-                    {t("订阅链接")}
+                    {t("URL da lista de saídas")}
                   </label>
                   <Input
                     id="create-sub-url"
@@ -1400,7 +1400,7 @@ export function SubscriptionPage() {
               ) : (
                 <div className="field-group field-span-2">
                   <label className="field-label" htmlFor="create-sub-content">
-                    {t("订阅内容")}
+                    {t("Conteúdo da lista")}
                   </label>
                   <Textarea
                     id="create-sub-content"
@@ -1421,7 +1421,7 @@ export function SubscriptionPage() {
                     }}
                   />
                   <Button type="button" variant="secondary" size="sm" onClick={() => confFileInputRef.current?.click()}>
-                    {t("发送 .conf")}
+                    {t("Enviar .conf")}
                   </Button>
                   {createForm.formState.errors.content?.message ? (
                     <p className="field-error">{t(createForm.formState.errors.content.message)}</p>
@@ -1433,11 +1433,11 @@ export function SubscriptionPage() {
                 {createSourceType !== "local" ? (
                   <div className="field-group">
                     <label className="field-label" htmlFor="create-sub-interval">
-                      {t("更新间隔")}
+                      {t("Intervalo de atualização")}
                     </label>
                     <Input
                       id="create-sub-interval"
-                      placeholder={t("例如 12h")}
+                      placeholder={t("ex.: 12h")}
                       invalid={Boolean(createForm.formState.errors.update_interval)}
                       {...createForm.register("update_interval")}
                     />
@@ -1449,7 +1449,7 @@ export function SubscriptionPage() {
 
                 <div className={createSourceType === "local" ? "subscription-switch-item field-span-2" : "subscription-switch-item"}>
                   <label className="subscription-switch-label" htmlFor="create-sub-incremental-alive-nodes">
-                    <span>{t("存活节点增量模式")}</span>
+                    <span>{t("Modo incremental de saídas ativas")}</span>
                     <span
                       className="subscription-info-icon"
                       title={t(SUBSCRIPTION_INCREMENTAL_HINT)}
@@ -1464,7 +1464,7 @@ export function SubscriptionPage() {
 
                 <div className="subscription-switch-item">
                   <label className="subscription-switch-label" htmlFor="create-sub-ephemeral">
-                    <span>{t("临时订阅")}</span>
+                    <span>{t("Lista temporária")}</span>
                     <span
                       className="subscription-info-icon"
                       title={t(SUBSCRIPTION_EPHEMERAL_HINT)}
@@ -1479,11 +1479,11 @@ export function SubscriptionPage() {
 
                 <div className="field-group">
                   <label className="field-label" htmlFor="create-sub-ephemeral-evict-delay">
-                    {t("临时节点驱逐延迟")}
+                    {t("Atraso de remoção de saída temporária")}
                   </label>
                   <Input
                     id="create-sub-ephemeral-evict-delay"
-                    placeholder={t("例如 72h")}
+                    placeholder={t("ex.: 72h")}
                     invalid={Boolean(createForm.formState.errors.ephemeral_node_evict_delay)}
                     disabled={!createEphemeral}
                     {...createForm.register("ephemeral_node_evict_delay")}
@@ -1495,7 +1495,7 @@ export function SubscriptionPage() {
 
                 <div className="subscription-switch-item">
                   <label className="subscription-switch-label" htmlFor="create-sub-default-routing-disabled">
-                    <span>{t("默认不被平台路由")}</span>
+                    <span>{t("Excluída do roteamento de plataformas por padrão")}</span>
                     <span
                       className="subscription-info-icon"
                       title={t(SUBSCRIPTION_DEFAULT_ROUTING_HINT)}
@@ -1510,11 +1510,11 @@ export function SubscriptionPage() {
 
                 <div className="field-group">
 
-                  <label className="field-label" htmlFor="create-sub-tipo">{t("出口类型")}</label>
+                  <label className="field-label" htmlFor="create-sub-tipo">{t("Tipo de saída")}</label>
 
                   <Select id="create-sub-tipo" {...createForm.register("tipo")}>
 
-                    <option value="">{t("默认（按来源类型）")}</option>
+                    <option value="">{t("Padrão (conforme a origem)")}</option>
 
                     {["vpn", "datacenter", "residencial", "isp"].map((v) => (
 
@@ -1529,7 +1529,7 @@ export function SubscriptionPage() {
 
                 <div className="field-group">
                   <label className="field-label field-label-with-info" htmlFor="create-sub-chain-mode">
-                    <span>{t("链式代理")}</span>
+                    <span>{t("Cadeia de proxies")}</span>
                     <span
                       className="subscription-info-icon"
                       title={t(SUBSCRIPTION_CHAIN_HINT)}
@@ -1556,10 +1556,10 @@ export function SubscriptionPage() {
 
               <div className="detail-actions" style={{ justifyContent: "flex-end" }}>
                 <Button type="submit" disabled={createMutation.isPending}>
-                  {createMutation.isPending ? t("创建中...") : t("确认创建")}
+                  {createMutation.isPending ? t("Criando...") : t("Criar")}
                 </Button>
                 <Button variant="secondary" onClick={() => setCreateModalOpen(false)}>
-                  {t("取消")}
+                  {t("Cancelar")}
                 </Button>
               </div>
             </form>

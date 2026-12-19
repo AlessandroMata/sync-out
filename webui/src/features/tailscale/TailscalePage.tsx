@@ -28,17 +28,17 @@ export function TailscalePage() {
     <section className="platform-page">
       <header className="module-header">
         <div>
-          <h2>{t("Tailscale 机器")}</h2>
-          <p className="module-description">{t("Headscale 中的机器；勾选后作为住宅出口使用。")}</p>
+          <h2>{t("Máquinas Tailscale")}</h2>
+          <p className="module-description">{t("Máquinas do Headscale; marque para usar como saída residencial.")}</p>
         </div>
         <Button variant="secondary" onClick={() => setShowHelp((v) => !v)}>
-          {t("如何添加一户")}
+          {t("Como adicionar uma casa")}
         </Button>
       </header>
 
       {showHelp ? (
         <Card>
-          <p>{t("在 Headscale 主机生成预授权密钥，然后在新机器上以 root 运行：")}</p>
+          <p>{t("Gere uma chave de pré-autenticação no host do Headscale e rode na máquina nova como root:")}</p>
           <pre>{`docker exec headscale headscale preauthkeys create --user <ID> --reusable --expiration 24h --tags tag:residencial`}</pre>
           <pre>{INSTALL_COMMAND}</pre>
         </Card>
@@ -49,12 +49,12 @@ export function TailscalePage() {
         <table className="data-table">
           <thead>
             <tr>
-              <th>{t("机器名")}</th>
+              <th>{t("Máquina")}</th>
               <th>Tailscale IP</th>
-              <th>{t("在线")}</th>
-              <th>{t("最后在线")}</th>
-              <th>{t("出口公网 IP")}</th>
-              <th>{t("用作住宅出口")}</th>
+              <th>{t("Online")}</th>
+              <th>{t("Visto por último")}</th>
+              <th>{t("IP público da saída")}</th>
+              <th>{t("Usar como saída residencial")}</th>
             </tr>
           </thead>
           <tbody>

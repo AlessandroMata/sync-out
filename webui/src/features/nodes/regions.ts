@@ -1,26 +1,15 @@
 import * as countries from "i18n-iso-countries";
-import enLocale from "i18n-iso-countries/langs/en.json";
 import ptLocale from "i18n-iso-countries/langs/pt.json";
-import zhLocale from "i18n-iso-countries/langs/zh.json";
-import { getCurrentLocale } from "../../i18n/locale";
 
-countries.registerLocale(enLocale);
 countries.registerLocale(ptLocale);
-countries.registerLocale(zhLocale);
 
 export interface RegionOption {
     code: string;
     name: string;
 }
 
-function getCountryLocale(): "zh" | "en" | "pt" {
-    const locale = getCurrentLocale();
-    if (locale === "pt-BR") return "pt";
-    return locale === "en-US" ? "en" : "zh";
-}
-
 export const getAllRegions = (): RegionOption[] => {
-    const names = countries.getNames(getCountryLocale(), { select: "official" });
+    const names = countries.getNames("pt", { select: "official" });
     return Object.entries(names).map(([code, name]) => ({
         code,
         name: `${code} (${name})`,
@@ -28,5 +17,5 @@ export const getAllRegions = (): RegionOption[] => {
 };
 
 export const getRegionName = (code: string): string | undefined => {
-    return countries.getName(code, getCountryLocale(), { select: "official" });
+    return countries.getName(code, "pt", { select: "official" });
 };

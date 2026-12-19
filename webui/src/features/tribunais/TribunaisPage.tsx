@@ -41,7 +41,7 @@ function ImportYamlDialog({ onClose, onApplied, notify }: ImportDialogProps) {
   const apply = useMutation({
     mutationFn: (yaml: string) => putConfigYaml(yaml, false),
     onSuccess: () => {
-      notify("success", t("配置已导入"));
+      notify("success", t("Configuração importada"));
       onApplied();
       onClose();
     },
@@ -61,8 +61,8 @@ function ImportYamlDialog({ onClose, onApplied, notify }: ImportDialogProps) {
       <Card className="drawer-panel trib-dialog" onClick={(event) => event.stopPropagation()}>
         <div className="drawer-header">
           <div>
-            <h3>{t("导入 YAML")}</h3>
-            <p>{t("先预览差异（dry run），确认后再应用。")}</p>
+            <h3>{t("Importar YAML")}</h3>
+            <p>{t("Veja o diff (dry run) antes de aplicar.")}</p>
           </div>
         </div>
         <input
@@ -87,28 +87,28 @@ function ImportYamlDialog({ onClose, onApplied, notify }: ImportDialogProps) {
         />
         {diff ? (
           <div className="trib-confirm">
-            <h4>{t("差异预览")}</h4>
+            <h4>{t("Prévia do diff")}</h4>
             {nothing ? (
-              <p>{t("没有变化")}</p>
+              <p>{t("Sem diferenças")}</p>
             ) : (
               <ul className="trib-diff">
-                {diff.padrao_alterado ? <li>{t("默认限制已更改")}</li> : null}
-                {list(t("新增"), diff.adicionados)}
-                {list(t("修改"), diff.alterados)}
-                {list(t("移除"), diff.removidos)}
+                {diff.padrao_alterado ? <li>{t("Limites padrão alterados")}</li> : null}
+                {list(t("Adicionados"), diff.adicionados)}
+                {list(t("Alterados"), diff.alterados)}
+                {list(t("Removidos"), diff.removidos)}
               </ul>
             )}
           </div>
         ) : null}
         <div className="endpoint-toolbar-actions" style={{ marginTop: 12 }}>
           <Button variant="ghost" onClick={onClose}>
-            {t("取消")}
+            {t("Cancelar")}
           </Button>
           <Button variant="secondary" disabled={!text.trim() || check.isPending} onClick={() => check.mutate(text)}>
-            {t("预览差异")}
+            {t("Ver diff")}
           </Button>
           <Button disabled={!diff || checked !== text || apply.isPending} onClick={() => apply.mutate(text)}>
-            {t("应用")}
+            {t("Aplicar")}
           </Button>
         </div>
       </Card>
@@ -160,27 +160,27 @@ export function TribunaisPage() {
       <header className="module-header">
         <div>
           <h2>
-            <Scale size={20} /> {t("法院")}
+            <Scale size={20} /> {t("Tribunais")}
           </h2>
-          <p className="module-description">{t("各法院键的限制、可用出口、占用与封锁。")}</p>
+          <p className="module-description">{t("Limites, saídas elegíveis, uso e bloqueios por chave de tribunal.")}</p>
         </div>
         <div className="trib-toolbar">
-          <Input placeholder={t("搜索键、名称或主机")} value={search} onChange={(event) => setSearch(event.target.value)} />
+          <Input placeholder={t("Buscar chave, rótulo ou host")} value={search} onChange={(event) => setSearch(event.target.value)} />
           <label className="trib-check">
             <input type="checkbox" checked={onlyProblems} onChange={(event) => setOnlyProblems(event.target.checked)} />
-            {t("仅显示有问题的")}
+            {t("Só com problema")}
           </label>
           <Button variant="secondary" size="sm" onClick={() => setImporting(true)}>
             <Upload size={16} />
-            {t("导入 YAML")}
+            {t("Importar YAML")}
           </Button>
           <Button variant="secondary" size="sm" onClick={exportYaml}>
             <Download size={16} />
-            {t("导出 YAML")}
+            {t("Exportar YAML")}
           </Button>
           <Button size="sm" onClick={() => setWizard(true)}>
             <Plus size={16} />
-            {t("新建法院")}
+            {t("Novo tribunal")}
           </Button>
         </div>
       </header>
@@ -198,14 +198,14 @@ export function TribunaisPage() {
           <table className="data-table">
             <thead>
               <tr>
-                <th>{t("名称 / 键")}</th>
-                <th>{t("接受类型")}</th>
-                <th>{t("每 IP 名额")}</th>
-                <th>{t("间隔")}</th>
-                <th>{t("每日上限")}</th>
-                <th>{t("可用出口")}</th>
-                <th>{t("占用")}</th>
-                <th>{t("封锁")}</th>
+                <th>{t("Rótulo / chave")}</th>
+                <th>{t("Tipos aceitos")}</th>
+                <th>{t("Vagas por IP")}</th>
+                <th>{t("Intervalo")}</th>
+                <th>{t("Teto diário")}</th>
+                <th>{t("Saídas elegíveis")}</th>
+                <th>{t("Uso")}</th>
+                <th>{t("Bloqueios")}</th>
               </tr>
             </thead>
             <tbody>
@@ -215,22 +215,22 @@ export function TribunaisPage() {
                   <tr key={item.chave} className="trib-row" onClick={() => setSelected(item.chave)}>
                     <td>
                       <strong>{item.rotulo || item.chave}</strong>
-                      {!item.ativo ? <Badge variant="muted"> {t("已停用")}</Badge> : null}
+                      {!item.ativo ? <Badge variant="muted"> {t("Desativado")}</Badge> : null}
                       <div className="trib-sub">{item.chave}</div>
                     </td>
                     <td>
                       <div className="trib-badges">
-                        {item.tipos_aceitos.length === 0 ? <Badge variant="muted">{t("任意类型")}</Badge> : null}
-                        {onlyResidential ? <Badge variant="accent">{t("仅住宅")}</Badge> : null}
+                        {item.tipos_aceitos.length === 0 ? <Badge variant="muted">{t("Qualquer tipo")}</Badge> : null}
+                        {onlyResidential ? <Badge variant="accent">{t("Só residencial")}</Badge> : null}
                         {!onlyResidential ? item.tipos_aceitos.map((tipo) => <Badge key={tipo}>{tipo}</Badge>) : null}
                       </div>
                     </td>
                     <td>{item.limites.vagas_por_ip}</td>
                     <td>{item.limites.intervalo_s}s</td>
-                    <td>{item.limites.teto_diario_por_ip || t("无上限")}</td>
+                    <td>{item.limites.teto_diario_por_ip || t("Sem teto")}</td>
                     <td>
                       <Badge variant={item.saidas_elegiveis === 0 ? "danger" : "success"}>
-                        {t("{{count}} 个可用", { count: item.saidas_elegiveis })}
+                        {t("{{count}} disponíveis", { count: item.saidas_elegiveis })}
                       </Badge>
                     </td>
                     <td>
@@ -249,7 +249,7 @@ export function TribunaisPage() {
               })}
               {items.length === 0 ? (
                 <tr>
-                  <td colSpan={8}>{query.isLoading ? t("加载中...") : t("没有符合条件的法院")}</td>
+                  <td colSpan={8}>{query.isLoading ? t("Carregando...") : t("Nenhum tribunal encontrado")}</td>
                 </tr>
               ) : null}
             </tbody>

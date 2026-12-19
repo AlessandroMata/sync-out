@@ -53,7 +53,7 @@ export function PlatformPage() {
   const formatPlatformMutationError = (error: unknown) => {
     const base = formatApiErrorMessage(error, t);
     if (base.includes("name:")) {
-      return `${base}；${t(platformNameRuleHint)}`;
+      return `${base}; ${t(platformNameRuleHint)}`;
     }
     return base;
   };
@@ -88,7 +88,7 @@ export function PlatformPage() {
       await queryClient.invalidateQueries({ queryKey: ["platforms"] });
       setCreateModalOpen(false);
       createForm.reset();
-      showToast("success", t("平台 {{name}} 创建成功", { name: created.name }));
+      showToast("success", t("Plataforma {{name}} criada", { name: created.name }));
       navigate(`/platforms/${created.id}`);
     },
     onError: (error) => {
@@ -110,8 +110,8 @@ export function PlatformPage() {
     <section className="platform-page">
       <header className="module-header">
         <div>
-          <h2>{t("平台管理")}</h2>
-          <p className="module-description">{t("集中维护平台策略与节点分配规则。")}</p>
+          <h2>{t("Plataformas")}</h2>
+          <p className="module-description">{t("Gerencie centralmente as políticas das plataformas e as regras de alocação de saídas.")}</p>
         </div>
       </header>
 
@@ -120,15 +120,15 @@ export function PlatformPage() {
       <Card className="platform-list-card platform-directory-card">
         <div className="list-card-header">
           <div>
-            <h3>{t("平台列表")}</h3>
-            <p>{t("共 {{count}} 个平台", { count: totalPlatforms })}</p>
+            <h3>{t("Lista de plataformas")}</h3>
+            <p>{t("{{count}} plataformas", { count: totalPlatforms })}</p>
           </div>
           <div style={{ display: "flex", gap: "0.5rem", alignItems: "center" }}>
             <label className="search-box" htmlFor="platform-search" style={{ maxWidth: 200, margin: 0, gap: 6 }}>
               <Search size={16} />
               <Input
                 id="platform-search"
-                placeholder={t("搜索平台")}
+                placeholder={t("Buscar plataformas")}
                 value={search}
                 onChange={(event) => {
                   setSearch(event.target.value);
@@ -143,7 +143,7 @@ export function PlatformPage() {
               onClick={() => setCreateModalOpen(true)}
             >
               <Plus size={16} />
-              {t("新建")}
+              {t("Criar")}
             </Button>
             <Button
               variant="secondary"
@@ -152,14 +152,14 @@ export function PlatformPage() {
               disabled={platformsQuery.isFetching}
             >
               <RefreshCw size={16} className={platformsQuery.isFetching ? "spin" : undefined} />
-              {t("刷新")}
+              {t("Atualizar")}
             </Button>
           </div>
         </div>
       </Card>
 
       <Card className="platform-cards-container">
-        {platformsQuery.isLoading ? <p className="muted">{t("正在加载平台数据...")}</p> : null}
+        {platformsQuery.isLoading ? <p className="muted">{t("Carregando dados das plataformas...")}</p> : null}
 
         {platformsQuery.isError ? (
           <div className="callout callout-error">
@@ -171,7 +171,7 @@ export function PlatformPage() {
         {!platformsQuery.isLoading && !platforms.length ? (
           <div className="empty-box">
             <Sparkles size={16} />
-            <p>{t("没有匹配的平台")}</p>
+            <p>{t("Nenhuma plataforma corresponde")}</p>
           </div>
         ) : null}
 
@@ -179,7 +179,7 @@ export function PlatformPage() {
           {platforms.map((platform) => {
             const regionCount = platform.region_filters.length;
             const regexCount = platform.regex_filters.length;
-            const stickyTTL = formatGoDuration(platform.sticky_ttl, t("默认"));
+            const stickyTTL = formatGoDuration(platform.sticky_ttl, t("Padrão"));
 
             return (
               <button
@@ -191,29 +191,29 @@ export function PlatformPage() {
                 <div className="platform-tile-head">
                   <p>{platform.name}</p>
                   <Badge variant={platform.id === ZERO_UUID ? "warning" : "success"}>
-                    {platform.id === ZERO_UUID ? t("内置平台") : t("自定义平台")}
+                    {platform.id === ZERO_UUID ? t("Integrada") : t("Personalizada")}
                   </Badge>
                 </div>
                 <div className="platform-tile-facts">
                   <span className="platform-fact">
-                    <span>{t("区域")}</span>
+                    <span>{t("Região")}</span>
                     <strong>{regionCount}</strong>
                   </span>
                   <span className="platform-fact">
-                    <span>{t("正则")}</span>
+                    <span>{t("Regex")}</span>
                     <strong>{regexCount}</strong>
                   </span>
                   <span className="platform-fact">
-                    <span>{t("租约时长")}</span>
+                    <span>{t("Duração da concessão")}</span>
                     <strong>{stickyTTL}</strong>
                   </span>
                 </div>
                 <div className="platform-tile-foot">
                   <span className="platform-tile-meta">
-                    {t("{{count}} 个可用节点", { count: platform.routable_node_count })}
+                    {t("{{count}} saídas disponíveis", { count: platform.routable_node_count })}
                   </span>
                   <span className="platform-tile-meta platform-tile-updated">
-                    {t("更新于 {{time}}", { time: formatRelativeTime(platform.updated_at) })}
+                    {t("Atualizado em {{time}}", { time: formatRelativeTime(platform.updated_at) })}
                   </span>
                 </div>
               </button>
@@ -236,8 +236,8 @@ export function PlatformPage() {
         <div className="modal-overlay" role="dialog" aria-modal="true">
           <Card className="modal-card">
             <div className="modal-header">
-              <h3>{t("新建平台")}</h3>
-              <Button variant="ghost" size="sm" aria-label={t("关闭")} onClick={() => setCreateModalOpen(false)}>
+              <h3>{t("Nova plataforma")}</h3>
+              <Button variant="ghost" size="sm" aria-label={t("Fechar")} onClick={() => setCreateModalOpen(false)}>
                 <X size={16} />
               </Button>
             </div>
@@ -245,7 +245,7 @@ export function PlatformPage() {
             <form className="form-grid" onSubmit={onCreateSubmit}>
               <div className="field-group">
                 <label className="field-label" htmlFor="create-name">
-                  {t("名称")}
+                  {t("Nome")}
                 </label>
                 <Input id="create-name" invalid={Boolean(createForm.formState.errors.name)} {...createForm.register("name")} />
                 {createForm.formState.errors.name?.message ? (
@@ -258,14 +258,14 @@ export function PlatformPage() {
 
               <div className="field-group">
                 <label className="field-label" htmlFor="create-sticky">
-                  {t("租约保持时长（可选）")}
+                  {t("Tempo de fixação da concessão (opcional)")}
                 </label>
-                <Input id="create-sticky" placeholder={t("例如 168h")} {...createForm.register("sticky_ttl")} />
+                <Input id="create-sticky" placeholder={t("ex.: 168h")} {...createForm.register("sticky_ttl")} />
               </div>
 
               <div className="field-group">
                 <label className="field-label" htmlFor="create-miss-action">
-                  {t("反向代理账号解析出错策略")}
+                  {t("Política de erro ao analisar a conta do proxy reverso")}
                 </label>
                 <Select id="create-miss-action" {...createForm.register("reverse_proxy_miss_action")}>
                   {missActions.map((item) => (
@@ -278,7 +278,7 @@ export function PlatformPage() {
 
               <div className="field-group">
                 <label className="field-label" htmlFor="create-policy">
-                  {t("节点分配策略")}
+                  {t("Política de alocação de saídas")}
                 </label>
                 <Select id="create-policy" {...createForm.register("allocation_policy")}>
                   {allocationPolicies.map((item) => (
@@ -291,15 +291,15 @@ export function PlatformPage() {
 
               <div className="field-group">
                 <label className="field-label" htmlFor="create-passive-circuit-breaker" style={{ visibility: "hidden" }}>
-                  {t("禁用请求失败熔断")}
+                  {t("Desativar disjuntor por falha de requisição")}
                 </label>
                 <div className="subscription-switch-item">
                   <label className="subscription-switch-label" htmlFor="create-passive-circuit-breaker">
-                    <span>{t("禁用请求失败熔断")}</span>
+                    <span>{t("Desativar disjuntor por falha de requisição")}</span>
                     <span
                       className="subscription-info-icon"
-                      title={t("开启后，此平台的代理请求失败不会增加节点熔断计数；主动探测不受影响。")}
-                      aria-label={t("开启后，此平台的代理请求失败不会增加节点熔断计数；主动探测不受影响。")}
+                      title={t("Quando ativado, falhas de requisições de proxy desta plataforma não aumentam o contador do disjuntor das saídas; as sondagens ativas não são afetadas.")}
+                      aria-label={t("Quando ativado, falhas de requisições de proxy desta plataforma não aumentam o contador do disjuntor das saídas; as sondagens ativas não são afetadas.")}
                       tabIndex={0}
                     >
                       <Info size={13} />
@@ -311,7 +311,7 @@ export function PlatformPage() {
 
               <div className="field-group">
                 <label className="field-label" htmlFor="create-empty-account-behavior">
-                  {t("反向代理账号为空行为")}
+                  {t("Comportamento de conta vazia do proxy reverso")}
                 </label>
                 <Select id="create-empty-account-behavior" {...createForm.register("reverse_proxy_empty_account_behavior")}>
                   {emptyAccountBehaviors.map((item) => (
@@ -328,12 +328,12 @@ export function PlatformPage() {
               >
                 <div className="field-group">
                   <label className="field-label" htmlFor="create-fixed-account-header">
-                    {t("用于提取 Account 的 Headers（每行一个）")}
+                    {t("Cabeçalhos usados para extrair a Conta (um por linha)")}
                   </label>
                   <Textarea
                     id="create-fixed-account-header"
                     rows={3}
-                    placeholder={t("每行一个，例如 Authorization 或 X-Account-Id")}
+                    placeholder={t("Um por linha, por exemplo Authorization ou X-Account-Id")}
                     {...createForm.register("reverse_proxy_fixed_account_header")}
                   />
                   {createForm.formState.errors.reverse_proxy_fixed_account_header?.message ? (
@@ -344,41 +344,41 @@ export function PlatformPage() {
 
               <div className="field-group">
                 <label className="field-label" htmlFor="create-regex">
-                  {t("节点名正则过滤规则（可选）")}
+                  {t("Filtros regex de nome da saída (opcional)")}
                 </label>
                 <Textarea
                   id="create-regex"
                   rows={4}
-                  placeholder={t("每行一条正则表达式，例如：\n\n香港\n日本\n*专线\n!过期\n!失效\n\n表示：选择【香港】或【日本】的【专线】节点，并排除包含【过期】或【失效】的节点。")}
+                  placeholder={t("Uma expressão regular por linha, por exemplo:\n\nHong Kong\nJapão\n*Dedicado\n!Expirado\n!Inválido\n\nSignificado: selecionar saídas [Dedicado] que contenham [Hong Kong] ou [Japão] e excluir as que contenham [Expirado] ou [Inválido].")}
                   {...createForm.register("regex_filters_text")}
                 />
                 <div className="muted" style={{ marginTop: 4, fontSize: 12 }}>
-                  <div>{t("普通正则表达式表示满足其一，* 开头表示必须包含，! 开头表示排除。")}</div>
-                  <div>{t("技巧：^<订阅名>/ 可筛选来自该订阅的节点。")}</div>
+                  <div>{t("Expressões regulares comuns são combinadas por OU; * no início indica obrigatório; ! no início indica exclusão.")}</div>
+                  <div>{t("Dica: use ^<NomeDaLista>/ para filtrar as saídas dessa lista.")}</div>
                 </div>
               </div>
 
               <div className="field-group">
                 <label className="field-label" htmlFor="create-region">
-                  {t("地区过滤规则（可选）")}
+                  {t("Filtros de região (opcional)")}
                 </label>
                 <Textarea
                   id="create-region"
                   rows={4}
-                  placeholder={t("每行一条，如 hk / us / !hk")}
+                  placeholder={t("Um por linha, ex.: hk / us / !hk")}
                   {...createForm.register("region_filters_text")}
                 />
                 <p className="muted" style={{ marginTop: 4, fontSize: 12 }}>
-                  {t("支持反选：以 ! 开头可排除地区（如 !hk）。可与正选混用，最终结果为“先正选再排除”。")}
+                  {t("Aceita exclusão: comece a região com ! para excluí-la (ex.: !hk). Pode misturar inclusão e exclusão; o resultado final é primeiro a inclusão e depois a exclusão.")}
                 </p>
               </div>
 
               <div className="detail-actions">
                 <Button type="submit" disabled={createMutation.isPending}>
-                  {createMutation.isPending ? t("创建中...") : t("确认创建")}
+                  {createMutation.isPending ? t("Criando...") : t("Criar")}
                 </Button>
                 <Button variant="secondary" onClick={() => setCreateModalOpen(false)}>
-                  {t("取消")}
+                  {t("Cancelar")}
                 </Button>
               </div>
             </form>

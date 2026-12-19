@@ -69,9 +69,9 @@ type LatencyHistogramProps = {
 };
 
 const RANGE_OPTIONS: RangeOption[] = [
-  { key: "1h", label: "最近 1 小时", ms: 60 * 60 * 1000 },
-  { key: "6h", label: "最近 6 小时", ms: 6 * 60 * 60 * 1000 },
-  { key: "24h", label: "最近 24 小时", ms: 24 * 60 * 60 * 1000 },
+  { key: "1h", label: "Última 1 hora", ms: 60 * 60 * 1000 },
+  { key: "6h", label: "Últimas 6 horas", ms: 6 * 60 * 60 * 1000 },
+  { key: "24h", label: "Últimas 24 horas", ms: 24 * 60 * 60 * 1000 },
 ];
 
 const DEFAULT_REALTIME_REFRESH_MS = 15_000;
@@ -146,36 +146,22 @@ function formatLeaseDuration(value: number): string {
     return `${Math.round(value)}ms`;
   }
 
-  const english = getCurrentLocale() !== "zh-CN";
   const wholeSeconds = Math.floor(value / 1000);
   const days = Math.floor(wholeSeconds / 86_400);
   const hours = Math.floor((wholeSeconds % 86_400) / 3_600);
   const minutes = Math.floor((wholeSeconds % 3_600) / 60);
   const seconds = wholeSeconds % 60;
 
-  if (english) {
-    if (days > 0) {
-      return `${days}d ${hours}h`;
-    }
-    if (hours > 0) {
-      return `${hours}h ${minutes}m`;
-    }
-    if (minutes > 0) {
-      return `${minutes}m ${seconds}s`;
-    }
-    return `${seconds}s`;
-  }
-
   if (days > 0) {
-    return `${days} 天 ${hours} 小时`;
+    return `${days}d ${hours}h`;
   }
   if (hours > 0) {
-    return `${hours} 小时 ${minutes} 分钟`;
+    return `${hours}h ${minutes}m`;
   }
   if (minutes > 0) {
-    return `${minutes} 分钟 ${seconds} 秒`;
+    return `${minutes}m ${seconds}s`;
   }
-  return `${seconds} 秒`;
+  return `${seconds}s`;
 }
 
 function formatClock(iso: string): string {
@@ -515,8 +501,8 @@ function HistogramTooltipContent({ active, payload }: any) {
 
   return (
     <div className="histogram-tooltip">
-      <p className="histogram-tooltip-title">{`${formatCount(lowerBound)}～${formatCount(upperBound)} ms`}</p>
-      <p className="histogram-tooltip-value">{t("节点数 {{count}}", { count: formatCount(safeCount) })}</p>
+      <p className="histogram-tooltip-title">{`${formatCount(lowerBound)}–${formatCount(upperBound)} ms`}</p>
+      <p className="histogram-tooltip-value">{t("Número de saídas {{count}}", { count: formatCount(safeCount) })}</p>
     </div>
   );
 }
@@ -820,12 +806,12 @@ export function PlatformMonitorPanel({ platform }: { platform: Platform }) {
     <section className="platform-drawer-section platform-monitor-section">
       <div className="platform-drawer-section-head platform-monitor-head">
         <div>
-          <h4>{t("平台监控")}</h4>
-          <p>{t("查看当前平台的租约、请求成功率、延迟和节点情况。")}</p>
+          <h4>{t("Monitoramento da plataforma")}</h4>
+          <p>{t("Veja concessões, taxa de sucesso das requisições, latência e status das saídas da plataforma atual.")}</p>
         </div>
 
         <label className="platform-monitor-range" htmlFor="platform-monitor-range">
-          <span>{t("时间范围")}</span>
+          <span>{t("Intervalo de tempo")}</span>
           <Select
             id="platform-monitor-range"
             value={rangeKey}
@@ -853,16 +839,16 @@ export function PlatformMonitorPanel({ platform }: { platform: Platform }) {
             <Layers size={18} />
           </div>
           <div>
-            <p className="platform-monitor-kpi-label">{t("活跃租约")}</p>
+            <p className="platform-monitor-kpi-label">{t("Concessões ativas")}</p>
             <p className="platform-monitor-kpi-value">{formatCount(latestActiveLeases)}</p>
-            <p className="platform-monitor-kpi-sub">{t("当前实时值")}</p>
+            <p className="platform-monitor-kpi-sub">{t("Valor em tempo real atual")}</p>
           </div>
           <Link
             to={`/platforms/${encodeURIComponent(platform.id)}?tab=ops#platform-lease-management`}
             className="platform-monitor-kpi-link"
           >
             <Link2 size={14} />
-            <span>{t("租约管理")}</span>
+            <span>{t("Gerenciamento de concessões")}</span>
           </Link>
         </Card>
 
@@ -871,10 +857,10 @@ export function PlatformMonitorPanel({ platform }: { platform: Platform }) {
             <ShieldCheck size={18} />
           </div>
           <div>
-            <p className="platform-monitor-kpi-label">{t("请求成功率")}</p>
+            <p className="platform-monitor-kpi-label">{t("Taxa de sucesso das requisições")}</p>
             <p className="platform-monitor-kpi-value">{formatPercent(requestSuccessRatio)}</p>
             <p className="platform-monitor-kpi-sub">
-              {t("成功")} {formatCount(successRequests)} / {t("总计")} {formatCount(totalRequests)}
+              {t("Sucesso")} {formatCount(successRequests)} / {t("Total")} {formatCount(totalRequests)}
             </p>
           </div>
         </Card>
@@ -884,13 +870,13 @@ export function PlatformMonitorPanel({ platform }: { platform: Platform }) {
             <Waypoints size={18} />
           </div>
           <div>
-            <p className="platform-monitor-kpi-label">{t("可路由节点")}</p>
+            <p className="platform-monitor-kpi-label">{t("Saídas roteáveis")}</p>
             <p className="platform-monitor-kpi-value">{formatCount(snapshotNodePool?.routable_node_count ?? 0)}</p>
-            <p className="platform-monitor-kpi-sub">{t("出口 IP")} {formatCount(snapshotNodePool?.egress_ip_count ?? 0)}</p>
+            <p className="platform-monitor-kpi-sub">{t("IP de saída")} {formatCount(snapshotNodePool?.egress_ip_count ?? 0)}</p>
           </div>
           <Link to={`/nodes?platform_id=${encodeURIComponent(platform.id)}`} className="platform-monitor-kpi-link">
             <Link2 size={14} />
-            <span>{t("可路由节点")}</span>
+            <span>{t("Saídas roteáveis")}</span>
           </Link>
         </Card>
 
@@ -899,9 +885,9 @@ export function PlatformMonitorPanel({ platform }: { platform: Platform }) {
             <Clock3 size={18} />
           </div>
           <div>
-            <p className="platform-monitor-kpi-label">{t("租约 P50 存活时长")}</p>
+            <p className="platform-monitor-kpi-label">{t("Duração mediana (P50) das concessões")}</p>
             <p className="platform-monitor-kpi-value">{formatLeaseDuration(latestP50LeaseMs)}</p>
-            <p className="platform-monitor-kpi-sub">{t("历史租约时长统计")}</p>
+            <p className="platform-monitor-kpi-sub">{t("Estatísticas históricas de duração de concessão")}</p>
           </div>
         </Card>
       </div>
@@ -909,45 +895,45 @@ export function PlatformMonitorPanel({ platform }: { platform: Platform }) {
       <div className="platform-monitor-grid">
         <Card className="dashboard-panel">
           <div className="dashboard-panel-header">
-            <h3>{t("活跃租约趋势")}</h3>
-            <p>{t("平台实时租约数量")}</p>
+            <h3>{t("Tendência de concessões ativas")}</h3>
+            <p>{t("Número de concessões da plataforma em tempo real")}</p>
           </div>
           <TrendLineChart
             data={leaseTrendData}
-            emptyText={t("暂无租约实时数据")}
+            emptyText={t("Sem dados de concessões em tempo real")}
             yTickFormatter={formatShortNumber}
-            lines={[{ dataKey: "active_leases", name: t("活跃租约"), color: "#2068f6" }]}
+            lines={[{ dataKey: "active_leases", name: t("Concessões ativas"), color: "#2068f6" }]}
           />
         </Card>
 
         <Card className="dashboard-panel">
           <div className="dashboard-panel-header">
-            <h3>{t("请求统计")}</h3>
-            <p>{t("总请求数 / 成功请求数")}</p>
+            <h3>{t("Estatísticas de requisições")}</h3>
+            <p>{t("Total de requisições / requisições bem-sucedidas")}</p>
           </div>
           <TrendLineChart
             data={requestTrendData}
-            emptyText={t("暂无请求统计数据")}
+            emptyText={t("Sem dados de estatísticas de requisições")}
             yTickFormatter={formatShortNumber}
             lines={[
-              { dataKey: "total_requests", name: t("总请求数"), color: "#2467e4" },
-              { dataKey: "success_requests", name: t("成功请求数"), color: "#0f9d8b" },
+              { dataKey: "total_requests", name: t("Total de requisições"), color: "#2467e4" },
+              { dataKey: "success_requests", name: t("Requisições bem-sucedidas"), color: "#0f9d8b" },
             ]}
           />
           <div className="dashboard-summary-inline">
-            <span>{t("总请求")} {formatCount(totalRequests)}</span>
-            <span>{t("成功请求")} {formatCount(successRequests)}</span>
+            <span>{t("Total de requisições")} {formatCount(totalRequests)}</span>
+            <span>{t("Requisições bem-sucedidas")} {formatCount(successRequests)}</span>
           </div>
         </Card>
 
         <Card className="dashboard-panel">
           <div className="dashboard-panel-header">
-            <h3>{t("租约存活分位趋势")}</h3>
+            <h3>{t("Tendência dos percentis de duração das concessões")}</h3>
             <p>P1 / P5 / P50</p>
           </div>
           <TrendLineChart
             data={leaseLifetimeTrendData}
-            emptyText={t("暂无租约生命周期数据")}
+            emptyText={t("Sem dados do ciclo de vida das concessões")}
             yTickFormatter={formatLatency}
             tooltipValueFormatter={formatLeaseDuration}
             lines={[
@@ -960,25 +946,25 @@ export function PlatformMonitorPanel({ platform }: { platform: Platform }) {
 
         <Card className="dashboard-panel">
           <div className="dashboard-panel-header">
-            <h3>{t("平台节点快照")}</h3>
-            <p>{t("当前平台节点池与延迟样本")}</p>
+            <h3>{t("Snapshot de saídas da plataforma")}</h3>
+            <p>{t("Pool de saídas atual da plataforma e amostras de latência")}</p>
           </div>
 
           <div className="platform-monitor-snapshot-list">
             <div>
-              <span>{t("可路由节点数")}</span>
+              <span>{t("Número de saídas roteáveis")}</span>
               <p>{formatCount(snapshotNodePool?.routable_node_count ?? 0)}</p>
             </div>
             <div>
-              <span>{t("出口 IP 数")}</span>
+              <span>{t("Número de IPs de saída")}</span>
               <p>{formatCount(snapshotNodePool?.egress_ip_count ?? 0)}</p>
             </div>
             <div>
-              <span>{t("延迟样本数")}</span>
+              <span>{t("Número de amostras de latência")}</span>
               <p>{formatCount(snapshotLatency?.sample_count ?? 0)}</p>
             </div>
             <div>
-              <span>{t("快照更新时间")}</span>
+              <span>{t("Snapshot atualizado em")}</span>
               <p>{snapshotLatency?.generated_at ? formatClock(snapshotLatency.generated_at) : "--"}</p>
             </div>
           </div>
@@ -986,27 +972,27 @@ export function PlatformMonitorPanel({ platform }: { platform: Platform }) {
 
         <Card className="dashboard-panel platform-monitor-span-2">
           <div className="dashboard-panel-header">
-            <h3>{t("访问延迟分布（历史最新桶）")}</h3>
-            <p>{t("历史访问延迟分布")}</p>
+            <h3>{t("Distribuição de latência de acesso (último bucket histórico)")}</h3>
+            <p>{t("Distribuição histórica de latência de acesso")}</p>
           </div>
-          <LatencyHistogram buckets={latestAccessLatency?.buckets ?? []} emptyText={t("暂无访问延迟分布数据")} />
+          <LatencyHistogram buckets={latestAccessLatency?.buckets ?? []} emptyText={t("Sem dados de distribuição de latência de acesso")} />
           <div className="dashboard-summary-inline">
-            <span>{t("时间")} {latestAccessLatency ? formatClock(latestAccessLatency.bucket_end) : "--"}</span>
-            <span>{t("样本")} {formatCount(latestAccessLatency?.sample_count ?? 0)}</span>
-            <span>{t("溢出")} {formatCount(latestAccessLatency?.overflow_count ?? 0)}</span>
+            <span>{t("Horário")} {latestAccessLatency ? formatClock(latestAccessLatency.bucket_end) : "--"}</span>
+            <span>{t("Amostras")} {formatCount(latestAccessLatency?.sample_count ?? 0)}</span>
+            <span>{t("Overflow")} {formatCount(latestAccessLatency?.overflow_count ?? 0)}</span>
           </div>
         </Card>
 
         <Card className="dashboard-panel platform-monitor-span-2">
           <div className="dashboard-panel-header">
-            <h3>{t("节点延迟分布（实时快照）")}</h3>
-            <p>{t("实时节点延迟分布快照")}</p>
+            <h3>{t("Distribuição de latência das saídas (snapshot em tempo real)")}</h3>
+            <p>{t("Snapshot em tempo real da distribuição de latência das saídas")}</p>
           </div>
-          <LatencyHistogram buckets={snapshotLatency?.buckets ?? []} emptyText={t("暂无节点延迟快照数据")} />
+          <LatencyHistogram buckets={snapshotLatency?.buckets ?? []} emptyText={t("Sem dados de snapshot de latência das saídas")} />
           <div className="dashboard-summary-inline">
-            <span>{t("样本")} {formatCount(snapshotLatency?.sample_count ?? 0)}</span>
-            <span>{t("溢出")} {formatCount(snapshotLatency?.overflow_count ?? 0)}</span>
-            <span>{t("分桶")} {formatCount(snapshotLatency?.bin_width_ms ?? 0)}ms</span>
+            <span>{t("Amostras")} {formatCount(snapshotLatency?.sample_count ?? 0)}</span>
+            <span>{t("Overflow")} {formatCount(snapshotLatency?.overflow_count ?? 0)}</span>
+            <span>{t("Largura do bucket")} {formatCount(snapshotLatency?.bin_width_ms ?? 0)}ms</span>
           </div>
         </Card>
       </div>
@@ -1014,13 +1000,13 @@ export function PlatformMonitorPanel({ platform }: { platform: Platform }) {
       {isInitialLoading ? (
         <div className="callout callout-warning">
           <Activity size={14} />
-          <span>{t("平台监控数据加载中...")}</span>
+          <span>{t("Carregando dados de monitoramento da plataforma...")}</span>
         </div>
       ) : null}
 
       {(realtimeQuery.isFetching || historyQuery.isFetching || snapshotQuery.isFetching) && !isInitialLoading ? (
         <div className="platform-monitor-refreshing">
-          <Badge variant="warning">{t("监控数据刷新中")}</Badge>
+          <Badge variant="warning">{t("Atualizando dados de monitoramento")}</Badge>
         </div>
       ) : null}
     </section>

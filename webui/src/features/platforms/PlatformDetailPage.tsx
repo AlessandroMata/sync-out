@@ -57,10 +57,10 @@ const LEASE_MANAGEMENT_ANCHOR = "platform-lease-management";
 const LEASE_SEARCH_DEBOUNCE_MS = 300;
 const LEASE_PAGE_SIZE_OPTIONS = [10, 25, 50, 100] as const;
 const DETAIL_TABS: Array<{ key: PlatformDetailTab; label: string; hint: string }> = [
-  { key: "monitor", label: "监控", hint: "平台运行态趋势和快照" },
-  { key: "access", label: "接入", hint: "复制正向/反向代理地址" },
-  { key: "config", label: "配置", hint: "过滤规则与分配策略" },
-  { key: "ops", label: "运维", hint: "重置、清租约、删除操作" },
+  { key: "monitor", label: "Monitoramento", hint: "Tendências de runtime e snapshots da plataforma" },
+  { key: "access", label: "Acesso", hint: "Copiar URLs do proxy direto/reverso" },
+  { key: "config", label: "Configuração", hint: "Regras de filtro e política de alocação" },
+  { key: "ops", label: "Operações", hint: "Operações de redefinir, limpar concessões e excluir" },
 ];
 
 export function PlatformDetailPage() {
@@ -78,7 +78,7 @@ export function PlatformDetailPage() {
   const formatPlatformMutationError = (error: unknown) => {
     const base = formatApiErrorMessage(error, t);
     if (base.includes("name:")) {
-      return `${base}；${t(platformNameRuleHint)}`;
+      return `${base}; ${t(platformNameRuleHint)}`;
     }
     return base;
   };
@@ -97,7 +97,7 @@ export function PlatformDetailPage() {
     queryKey: ["platform-leases", platform?.id, leasePage, leasePageSize, debouncedLeaseSearch],
     queryFn: () => {
       if (!platform) {
-        throw new Error("平台不存在或已被删除");
+        throw new Error("A plataforma não existe ou foi excluída");
       }
       return listPlatformLeases(platform.id, {
         limit: leasePageSize,
@@ -185,7 +185,7 @@ export function PlatformDetailPage() {
   const updateMutation = useMutation({
     mutationFn: async (formData: PlatformFormValues) => {
       if (!platform) {
-        throw new Error("平台不存在或已被删除");
+        throw new Error("A plataforma não existe ou foi excluída");
       }
 
       return updatePlatform(platform.id, toPlatformUpdateInput(formData));
@@ -193,7 +193,7 @@ export function PlatformDetailPage() {
     onSuccess: async (updated) => {
       await invalidatePlatform(updated.id);
       editForm.reset(platformToFormValues(updated));
-      showToast("success", t("平台 {{name}} 已更新", { name: updated.name }));
+      showToast("success", t("Plataforma {{name}} atualizada", { name: updated.name }));
     },
     onError: (error) => {
       showToast("error", formatPlatformMutationError(error));
@@ -203,14 +203,14 @@ export function PlatformDetailPage() {
   const resetMutation = useMutation({
     mutationFn: async () => {
       if (!platform) {
-        throw new Error("平台不存在或已被删除");
+        throw new Error("A plataforma não existe ou foi excluída");
       }
       return resetPlatform(platform.id);
     },
     onSuccess: async (updated) => {
       await invalidatePlatform(updated.id);
       editForm.reset(platformToFormValues(updated));
-      showToast("success", t("平台 {{name}} 已重置为默认配置", { name: updated.name }));
+      showToast("success", t("Plataforma {{name}} redefinida para o padrão", { name: updated.name }));
     },
     onError: (error) => {
       showToast("error", formatPlatformMutationError(error));
@@ -220,7 +220,7 @@ export function PlatformDetailPage() {
   const clearLeasesMutation = useMutation({
     mutationFn: async () => {
       if (!platform) {
-        throw new Error("平台不存在或已被删除");
+        throw new Error("A plataforma não existe ou foi excluída");
       }
       await clearAllPlatformLeases(platform.id);
       return platform;
@@ -230,7 +230,7 @@ export function PlatformDetailPage() {
         queryClient.invalidateQueries({ queryKey: ["platform-monitor"] }),
         queryClient.invalidateQueries({ queryKey: ["platform-leases", updated.id] }),
       ]);
-      showToast("success", t("平台 {{name}} 的所有租约已清除", { name: updated.name }));
+      showToast("success", t("Todas as concessões da plataforma {{name}} foram limpas", { name: updated.name }));
     },
     onError: (error) => {
       showToast("error", formatApiErrorMessage(error, t));
@@ -240,7 +240,7 @@ export function PlatformDetailPage() {
   const releaseLeaseMutation = useMutation({
     mutationFn: async (lease: PlatformLease) => {
       if (!platform) {
-        throw new Error("平台不存在或已被删除");
+        throw new Error("A plataforma não existe ou foi excluída");
       }
       await deletePlatformLease(platform.id, lease.account);
       return lease;
@@ -252,7 +252,7 @@ export function PlatformDetailPage() {
           queryClient.invalidateQueries({ queryKey: ["platform-leases", platform.id] }),
         ]);
       }
-      showToast("success", t("账号 {{account}} 的租约已释放", { account: lease.account }));
+      showToast("success", t("Concessão da conta {{account}} liberada", { account: lease.account }));
     },
     onError: (error) => {
       showToast("error", formatApiErrorMessage(error, t));
@@ -262,14 +262,14 @@ export function PlatformDetailPage() {
   const deleteMutation = useMutation({
     mutationFn: async () => {
       if (!platform) {
-        throw new Error("平台不存在或已被删除");
+        throw new Error("A plataforma não existe ou foi excluída");
       }
       await deletePlatform(platform.id);
       return platform;
     },
     onSuccess: async (deleted) => {
       await queryClient.invalidateQueries({ queryKey: ["platforms"] });
-      showToast("success", t("平台 {{name}} 已删除", { name: deleted.name }));
+      showToast("success", t("Plataforma {{name}} excluída", { name: deleted.name }));
       navigate("/platforms", { replace: true });
     },
     onError: (error) => {
@@ -288,7 +288,7 @@ export function PlatformDetailPage() {
     if (platform.id === ZERO_UUID) {
       return;
     }
-    const confirmed = window.confirm(t("确认删除平台 {{name}}？该操作不可撤销。", { name: platform.name }));
+    const confirmed = window.confirm(t("Excluir a plataforma {{name}}? Esta ação não pode ser desfeita.", { name: platform.name }));
     if (!confirmed) {
       return;
     }
@@ -299,7 +299,7 @@ export function PlatformDetailPage() {
     if (!platform) {
       return;
     }
-    const confirmed = window.confirm(t("确认清除平台 {{name}} 的所有租约？", { name: platform.name }));
+    const confirmed = window.confirm(t("Limpar todas as concessões da plataforma {{name}}?", { name: platform.name }));
     if (!confirmed) {
       return;
     }
@@ -307,7 +307,7 @@ export function PlatformDetailPage() {
   };
 
   const handleReleaseLease = async (lease: PlatformLease) => {
-    const confirmed = window.confirm(t("确认释放账号 {{account}} 的租约？", { account: lease.account }));
+    const confirmed = window.confirm(t("Liberar a concessão da conta {{account}}?", { account: lease.account }));
     if (!confirmed) {
       return;
     }
@@ -323,7 +323,7 @@ export function PlatformDetailPage() {
   const leaseColumns: ColumnDef<PlatformLease>[] = [
     {
       accessorKey: "account",
-      header: t("账号"),
+      header: t("Conta"),
       cell: ({ row }) => (
         <span className="lease-account-cell" title={row.original.account}>
           {row.original.account || "—"}
@@ -332,7 +332,7 @@ export function PlatformDetailPage() {
     },
     {
       id: "node",
-      header: t("节点"),
+      header: t("Saída"),
       cell: ({ row }) => {
         const lease = row.original;
         return (
@@ -345,22 +345,22 @@ export function PlatformDetailPage() {
     },
     {
       accessorKey: "egress_ip",
-      header: t("出口 IP"),
+      header: t("IP de saída"),
       cell: ({ row }) => cleanIP(row.original.egress_ip),
     },
     {
       accessorKey: "expiry",
-      header: t("过期时间"),
+      header: t("Expira em"),
       cell: ({ row }) => formatDateTime(row.original.expiry),
     },
     {
       accessorKey: "last_accessed",
-      header: t("最后访问"),
+      header: t("Último acesso"),
       cell: ({ row }) => formatDateTime(row.original.last_accessed),
     },
     {
       id: "actions",
-      header: t("操作"),
+      header: t("Ações"),
       cell: ({ row }) => {
         const lease = row.original;
         const releasing = releaseLeaseMutation.isPending && releaseLeaseMutation.variables?.account === lease.account;
@@ -371,8 +371,8 @@ export function PlatformDetailPage() {
               size="sm"
               onClick={() => void handleReleaseLease(lease)}
               disabled={releasing || clearLeasesMutation.isPending}
-              title={t("释放租约")}
-              aria-label={t("释放账号 {{account}} 的租约", { account: lease.account })}
+              title={t("Liberar concessão")}
+              aria-label={t("Liberar concessão da conta {{account}}", { account: lease.account })}
               style={{ color: "var(--delete-btn-color, #c27070)" }}
             >
               <Trash2 size={14} />
@@ -383,7 +383,7 @@ export function PlatformDetailPage() {
     },
   ];
 
-  const stickyTTL = platform ? formatGoDuration(platform.sticky_ttl, t("默认")) : t("默认");
+  const stickyTTL = platform ? formatGoDuration(platform.sticky_ttl, t("Padrão")) : t("Padrão");
   const regionCount = platform?.region_filters.length ?? 0;
   const regexCount = platform?.regex_filters.length ?? 0;
   const deleteDisabled = !platform || platform.id === ZERO_UUID || deleteMutation.isPending;
@@ -392,17 +392,17 @@ export function PlatformDetailPage() {
     <section className="platform-page platform-detail-page">
       <header className="module-header">
         <div>
-          <h2>{t("平台详情")}</h2>
-          <p className="module-description">{t("调整当前平台策略，并执行维护操作。")}</p>
+          <h2>{t("Detalhes da plataforma")}</h2>
+          <p className="module-description">{t("Ajuste as políticas da plataforma atual e execute operações de manutenção.")}</p>
         </div>
         <div className="platform-detail-toolbar">
           <Button variant="secondary" size="sm" onClick={() => navigate("/platforms")}>
             <ArrowLeft size={16} />
-            {t("返回列表")}
+            {t("Voltar para a lista")}
           </Button>
           <Button variant="secondary" size="sm" onClick={() => platformQuery.refetch()} disabled={!platformId || platformQuery.isFetching}>
             <RefreshCw size={16} className={platformQuery.isFetching ? "spin" : undefined} />
-            {t("刷新")}
+            {t("Atualizar")}
           </Button>
         </div>
       </header>
@@ -412,7 +412,7 @@ export function PlatformDetailPage() {
       {!platformId ? (
         <div className="callout callout-error">
           <AlertTriangle size={14} />
-          <span>{t("平台 ID 缺失，无法加载详情。")}</span>
+          <span>{t("ID da plataforma ausente; não foi possível carregar os detalhes.")}</span>
         </div>
       ) : null}
 
@@ -425,7 +425,7 @@ export function PlatformDetailPage() {
 
       {platformQuery.isLoading && !platform ? (
         <Card className="platform-cards-container">
-          <p className="muted">{t("正在加载平台详情...")}</p>
+          <p className="muted">{t("Carregando detalhes da plataforma...")}</p>
         </Card>
       ) : null}
 
@@ -439,47 +439,47 @@ export function PlatformDetailPage() {
               </div>
               <div className="platform-detail-header-meta">
                 <Badge variant={platform.id === ZERO_UUID ? "warning" : "success"}>
-                  {platform.id === ZERO_UUID ? t("内置平台") : t("自定义平台")}
+                  {platform.id === ZERO_UUID ? t("Integrada") : t("Personalizada")}
                 </Badge>
-                <span>{t("更新于 {{time}}", { time: formatRelativeTime(platform.updated_at) })}</span>
+                <span>{t("Atualizado em {{time}}", { time: formatRelativeTime(platform.updated_at) })}</span>
               </div>
             </div>
             <div className="platform-detail-header-footer">
               <div className="platform-tile-facts">
                 <span className="platform-fact">
-                  <span>{t("区域")}</span>
+                  <span>{t("Região")}</span>
                   <strong>{regionCount}</strong>
                 </span>
                 <span className="platform-fact">
-                  <span>{t("正则")}</span>
+                  <span>{t("Regex")}</span>
                   <strong>{regexCount}</strong>
                 </span>
                 <span className="platform-fact">
-                  <span>{t("租约时长")}</span>
+                  <span>{t("Duração da concessão")}</span>
                   <strong>{stickyTTL}</strong>
                 </span>
                 <span className="platform-fact">
-                  <span>{t("策略")}</span>
+                  <span>{t("Política")}</span>
                   <strong>{t(allocationPolicyLabel[platform.allocation_policy])}</strong>
                 </span>
                 <span className="platform-fact">
-                  <span>{t("未命中策略")}</span>
+                  <span>{t("Política de não correspondência")}</span>
                   <strong>{t(missActionLabel[platform.reverse_proxy_miss_action])}</strong>
                 </span>
                 <span className="platform-fact">
-                  <span>{t("空账号行为")}</span>
+                  <span>{t("Comportamento de conta vazia")}</span>
                   <strong>{t(emptyAccountBehaviorLabel[platform.reverse_proxy_empty_account_behavior])}</strong>
                 </span>
                 <span className="platform-fact">
-                  <span>{t("请求失败熔断")}</span>
-                  <strong>{platform.passive_circuit_breaker_disabled ? t("已关闭") : t("已开启")}</strong>
+                  <span>{t("Disjuntor por falha de requisição")}</span>
+                  <strong>{platform.passive_circuit_breaker_disabled ? t("Desligado") : t("Ligado")}</strong>
                 </span>
               </div>
             </div>
           </Card>
 
           <Card className="platform-cards-container platform-detail-main-card">
-            <div className="segmented-control platform-detail-tabs" role="tablist" aria-label={t("平台详情板块")}>
+            <div className="segmented-control platform-detail-tabs" role="tablist" aria-label={t("Seções de detalhes da plataforma")}>
               {DETAIL_TABS.map((tab) => {
                 const selected = activeTab === tab.key;
                 return (
@@ -530,14 +530,14 @@ export function PlatformDetailPage() {
                 className="platform-detail-tabpanel"
               >
                 <div className="platform-drawer-section-head">
-                  <h4>{t("平台配置")}</h4>
-                  <p>{t("修改过滤策略与路由策略后点击保存。")}</p>
+                  <h4>{t("Configuração da plataforma")}</h4>
+                  <p>{t("Altere as políticas de filtro e de roteamento e salve.")}</p>
                 </div>
 
                 <form className="form-grid platform-config-form" onSubmit={onEditSubmit}>
                   <div className="field-group">
                     <label className="field-label" htmlFor="detail-edit-name">
-                      {t("名称")}
+                      {t("Nome")}
                     </label>
                     <Input id="detail-edit-name" invalid={Boolean(editForm.formState.errors.name)} {...editForm.register("name")} />
                     {editForm.formState.errors.name?.message ? (
@@ -550,11 +550,11 @@ export function PlatformDetailPage() {
 
                   <div className="field-group">
                     <label className="field-label" htmlFor="detail-edit-sticky">
-                      {t("租约保持时长")}
+                      {t("Tempo de fixação da concessão")}
                     </label>
                     <Input
                       id="detail-edit-sticky"
-                      placeholder={t("例如 168h")}
+                      placeholder={t("ex.: 168h")}
                       invalid={Boolean(editForm.formState.errors.sticky_ttl)}
                       {...editForm.register("sticky_ttl")}
                     />
@@ -562,7 +562,7 @@ export function PlatformDetailPage() {
 
                   <div className="field-group">
                     <label className="field-label" htmlFor="detail-edit-miss-action">
-                      {t("反向代理账号解析出错策略")}
+                      {t("Política de erro ao analisar a conta do proxy reverso")}
                     </label>
                     <Select id="detail-edit-miss-action" {...editForm.register("reverse_proxy_miss_action")}>
                       {missActions.map((item) => (
@@ -575,7 +575,7 @@ export function PlatformDetailPage() {
 
                   <div className="field-group">
                     <label className="field-label" htmlFor="detail-edit-policy">
-                      {t("节点分配策略")}
+                      {t("Política de alocação de saídas")}
                     </label>
                     <Select id="detail-edit-policy" {...editForm.register("allocation_policy")}>
                       {allocationPolicies.map((item) => (
@@ -588,15 +588,15 @@ export function PlatformDetailPage() {
 
                   <div className="field-group">
                     <label className="field-label" htmlFor="detail-edit-passive-circuit-breaker" style={{ visibility: "hidden" }}>
-                      {t("禁用请求失败熔断")}
+                      {t("Desativar disjuntor por falha de requisição")}
                     </label>
                     <div className="subscription-switch-item">
                       <label className="subscription-switch-label" htmlFor="detail-edit-passive-circuit-breaker">
-                        <span>{t("禁用请求失败熔断")}</span>
+                        <span>{t("Desativar disjuntor por falha de requisição")}</span>
                         <span
                           className="subscription-info-icon"
-                          title={t("开启后，此平台的代理请求失败不会增加节点熔断计数；主动探测不受影响。")}
-                          aria-label={t("开启后，此平台的代理请求失败不会增加节点熔断计数；主动探测不受影响。")}
+                          title={t("Quando ativado, falhas de requisições de proxy desta plataforma não aumentam o contador do disjuntor das saídas; as sondagens ativas não são afetadas.")}
+                          aria-label={t("Quando ativado, falhas de requisições de proxy desta plataforma não aumentam o contador do disjuntor das saídas; as sondagens ativas não são afetadas.")}
                           tabIndex={0}
                         >
                           <Info size={13} />
@@ -608,7 +608,7 @@ export function PlatformDetailPage() {
 
                   <div className="field-group">
                     <label className="field-label" htmlFor="detail-edit-empty-account-behavior">
-                      {t("反向代理账号为空行为")}
+                      {t("Comportamento de conta vazia do proxy reverso")}
                     </label>
                     <Select id="detail-edit-empty-account-behavior" {...editForm.register("reverse_proxy_empty_account_behavior")}>
                       {emptyAccountBehaviors.map((item) => (
@@ -625,12 +625,12 @@ export function PlatformDetailPage() {
                   >
                     <div className="field-group">
                       <label className="field-label" htmlFor="detail-edit-fixed-account-header">
-                        {t("用于提取 Account 的 Headers（每行一个）")}
+                        {t("Cabeçalhos usados para extrair a Conta (um por linha)")}
                       </label>
                       <Textarea
                         id="detail-edit-fixed-account-header"
                         rows={4}
-                        placeholder={t("每行一个，例如 Authorization 或 X-Account-Id")}
+                        placeholder={t("Um por linha, por exemplo Authorization ou X-Account-Id")}
                         {...editForm.register("reverse_proxy_fixed_account_header")}
                       />
                       {editForm.formState.errors.reverse_proxy_fixed_account_header?.message ? (
@@ -641,38 +641,38 @@ export function PlatformDetailPage() {
 
                   <div className="field-group">
                     <label className="field-label" htmlFor="detail-edit-regex">
-                      {t("节点名正则过滤规则")}
+                      {t("Filtros regex de nome da saída")}
                     </label>
                     <Textarea
                       id="detail-edit-regex"
                       rows={6}
-                      placeholder={t("每行一条正则表达式，例如：\n\n香港\n日本\n*专线\n!过期\n!失效\n\n表示：选择【香港】或【日本】的【专线】节点，并排除包含【过期】或【失效】的节点。")}
+                      placeholder={t("Uma expressão regular por linha, por exemplo:\n\nHong Kong\nJapão\n*Dedicado\n!Expirado\n!Inválido\n\nSignificado: selecionar saídas [Dedicado] que contenham [Hong Kong] ou [Japão] e excluir as que contenham [Expirado] ou [Inválido].")}
                       {...editForm.register("regex_filters_text")}
                     />
                     <div className="muted" style={{ marginTop: 4, fontSize: 12 }}>
-                      <div>{t("普通正则表达式表示满足其一，* 开头表示必须包含，! 开头表示排除。")}</div>
-                      <div>{t("技巧：^<订阅名>/ 可筛选来自该订阅的节点。")}</div>
+                      <div>{t("Expressões regulares comuns são combinadas por OU; * no início indica obrigatório; ! no início indica exclusão.")}</div>
+                      <div>{t("Dica: use ^<NomeDaLista>/ para filtrar as saídas dessa lista.")}</div>
                     </div>
                   </div>
 
                   <div className="field-group">
                     <label className="field-label" htmlFor="detail-edit-region">
-                      {t("地区过滤规则")}
+                      {t("Filtros de região")}
                     </label>
                     <Textarea
                       id="detail-edit-region"
                       rows={6}
-                      placeholder={t("每行一条，如 hk / us / !hk")}
+                      placeholder={t("Um por linha, ex.: hk / us / !hk")}
                       {...editForm.register("region_filters_text")}
                     />
                     <p className="muted" style={{ marginTop: 4, fontSize: 12 }}>
-                      {t("支持反选：以 ! 开头可排除地区（如 !hk）。可与正选混用，最终结果为“先正选再排除”。")}
+                      {t("Aceita exclusão: comece a região com ! para excluí-la (ex.: !hk). Pode misturar inclusão e exclusão; o resultado final é primeiro a inclusão e depois a exclusão.")}
                     </p>
                   </div>
 
                   <div className="platform-config-actions">
                     <Button type="submit" disabled={updateMutation.isPending}>
-                      {updateMutation.isPending ? t("保存中...") : t("保存配置")}
+                      {updateMutation.isPending ? t("Salvando...") : t("Salvar configuração")}
                     </Button>
                   </div>
                 </form>
@@ -688,38 +688,38 @@ export function PlatformDetailPage() {
               >
                 <section className="platform-ops-section">
                   <div className="platform-drawer-section-head">
-                    <h4>{t("运维操作")}</h4>
-                    <p>{t("以下操作会直接作用于当前平台，请谨慎执行。")}</p>
+                    <h4>{t("Operações")}</h4>
+                    <p>{t("As operações abaixo afetam diretamente esta plataforma. Execute com cuidado.")}</p>
                   </div>
 
                   <div className="platform-ops-list">
                     <div className="platform-op-item">
                       <div className="platform-op-copy">
-                        <h5>{t("重置为默认配置")}</h5>
-                        <p className="platform-op-hint">{t("恢复默认设置，并覆盖当前修改。")}</p>
+                        <h5>{t("Restaurar padrões")}</h5>
+                        <p className="platform-op-hint">{t("Restaura as configurações padrão e sobrescreve as alterações atuais.")}</p>
                       </div>
                       <Button variant="secondary" onClick={() => void resetMutation.mutateAsync()} disabled={resetMutation.isPending}>
-                        {resetMutation.isPending ? t("重置中...") : t("重置为默认配置")}
+                        {resetMutation.isPending ? t("Redefinindo...") : t("Restaurar padrões")}
                       </Button>
                     </div>
 
                     <div className="platform-op-item">
                       <div className="platform-op-copy">
-                        <h5>{t("清除所有租约")}</h5>
-                        <p className="platform-op-hint">{t("立即清除当前平台的全部租约，下次请求将重新分配出口。")}</p>
+                        <h5>{t("Limpar todas as concessões")}</h5>
+                        <p className="platform-op-hint">{t("Limpa imediatamente todas as concessões desta plataforma. A próxima requisição receberá uma nova saída de rede.")}</p>
                       </div>
                       <Button variant="danger" onClick={() => void handleClearAllLeases()} disabled={clearLeasesMutation.isPending}>
-                        {clearLeasesMutation.isPending ? t("清除中...") : t("清除所有租约")}
+                        {clearLeasesMutation.isPending ? t("Limpando...") : t("Limpar todas as concessões")}
                       </Button>
                     </div>
 
                     <div className="platform-op-item">
                       <div className="platform-op-copy">
-                        <h5>{t("删除平台")}</h5>
-                        <p className="platform-op-hint">{t("永久删除当前平台及其配置，操作不可撤销。")}</p>
+                        <h5>{t("Excluir plataforma")}</h5>
+                        <p className="platform-op-hint">{t("Exclua permanentemente esta plataforma e sua configuração. Esta ação não pode ser desfeita.")}</p>
                       </div>
                       <Button variant="danger" onClick={() => void handleDelete()} disabled={deleteDisabled}>
-                        {deleteMutation.isPending ? t("删除中...") : t("删除平台")}
+                        {deleteMutation.isPending ? t("Excluindo...") : t("Excluir plataforma")}
                       </Button>
                     </div>
                   </div>
@@ -728,8 +728,8 @@ export function PlatformDetailPage() {
                 <section id={LEASE_MANAGEMENT_ANCHOR} className="platform-lease-section">
                   <div className="platform-drawer-section-head platform-lease-head">
                     <div className="platform-lease-heading">
-                      <h4>{t("租约管理")}</h4>
-                      <p>{t("查看当前平台的租约绑定，并按账号释放单个租约。")}</p>
+                      <h4>{t("Gerenciamento de concessões")}</h4>
+                      <p>{t("Veja as vinculações de concessão desta plataforma e libere concessões individuais por conta.")}</p>
                     </div>
                     <div className="platform-lease-toolbar">
                       <label className="search-box platform-lease-search" htmlFor="platform-lease-search">
@@ -737,8 +737,8 @@ export function PlatformDetailPage() {
                         <Input
                           id="platform-lease-search"
                           type="search"
-                          placeholder={t("搜索账号")}
-                          aria-label={t("搜索账号")}
+                          placeholder={t("Buscar contas")}
+                          aria-label={t("Buscar contas")}
                           value={leaseSearch}
                           onChange={(event) => setLeaseSearch(event.target.value)}
                         />
@@ -750,12 +750,12 @@ export function PlatformDetailPage() {
                         disabled={leaseQuery.isFetching}
                       >
                         <RefreshCw size={16} className={leaseQuery.isFetching ? "spin" : undefined} />
-                        {t("刷新")}
+                        {t("Atualizar")}
                       </Button>
                     </div>
                   </div>
 
-                  {leaseQuery.isLoading || isLeasePageTransitioning ? <p className="muted">{t("正在加载租约数据...")}</p> : null}
+                  {leaseQuery.isLoading || isLeasePageTransitioning ? <p className="muted">{t("Carregando concessões...")}</p> : null}
 
                   {leaseQuery.isError ? (
                     <div className="callout callout-error">
@@ -767,7 +767,7 @@ export function PlatformDetailPage() {
                   {!leaseQuery.isLoading && !leaseQuery.isError && !isLeasePageTransitioning && !visibleLeases.length ? (
                     <div className="empty-box">
                       <Sparkles size={16} />
-                      <p>{debouncedLeaseSearch ? t("没有匹配的租约") : t("当前平台暂无租约")}</p>
+                      <p>{debouncedLeaseSearch ? t("Nenhuma concessão corresponde") : t("Esta plataforma não tem concessões")}</p>
                     </div>
                   ) : null}
 

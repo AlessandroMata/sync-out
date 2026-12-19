@@ -59,7 +59,7 @@ export function FirewallPage() {
     onSuccess: (data) => {
       queryClient.setQueryData(["dest-rules"], data);
       setDirty(false);
-      showToast("success", t("防火墙规则已保存"));
+      showToast("success", t("Regras de firewall salvas"));
     },
     onError: (error) => showToast("error", formatApiErrorMessage(error, t)),
   });
@@ -105,11 +105,11 @@ export function FirewallPage() {
       descricao: rule.descricao,
     }));
     if (regras.some((rule) => !rule.destino)) {
-      showToast("error", t("目的地不能为空"));
+      showToast("error", t("O destino não pode ser vazio"));
       return;
     }
     if (regras.some((rule) => rule.portas.some((p) => !Number.isInteger(p) || p < 1 || p > 65535))) {
-      showToast("error", t("端口必须是 1 到 65535 之间的整数"));
+      showToast("error", t("A porta deve ser um inteiro entre 1 e 65535"));
       return;
     }
     saveMutation.mutate({ acao_padrao: defaultAction, regras });
@@ -117,9 +117,9 @@ export function FirewallPage() {
 
   const actionOptions = (
     <>
-      <option value="pool">{t("走节点池")}</option>
-      <option value="direto">{t("直连")}</option>
-      <option value="bloquear">{t("拦截")}</option>
+      <option value="pool">{t("Pool")}</option>
+      <option value="direto">{t("Direto")}</option>
+      <option value="bloquear">{t("Bloquear")}</option>
     </>
   );
   const blocks = blocksQuery.data ?? [];
@@ -128,8 +128,8 @@ export function FirewallPage() {
     <section className="platform-page">
       <header className="module-header">
         <div>
-          <h2>{t("防火墙")}</h2>
-          <p className="module-description">{t("按目的地主机与端口决定走节点池、直连或拦截（不解密 TLS）。")}</p>
+          <h2>{t("Firewall")}</h2>
+          <p className="module-description">{t("Define por host e porta de destino: usar o pool, conectar direto ou bloquear (sem interceptar TLS).")}</p>
         </div>
       </header>
 
@@ -138,12 +138,12 @@ export function FirewallPage() {
       <Card className="platform-cards-container">
         <div className="list-card-header">
           <div>
-            <h3>{t("目的地规则")}</h3>
-            <p>{t("按顺序匹配，命中第一条即生效；未命中时使用默认动作。")}</p>
+            <h3>{t("Regras de destino")}</h3>
+            <p>{t("Avaliadas em ordem; a primeira que casar vale. Sem match, vale a ação padrão.")}</p>
           </div>
           <div className="endpoint-toolbar-actions">
             <label className="field-label" htmlFor="fw-default-action">
-              {t("默认动作")}
+              {t("Ação padrão")}
             </label>
             <Select
               id="fw-default-action"
@@ -157,11 +157,11 @@ export function FirewallPage() {
             </Select>
             <Button variant="secondary" size="sm" onClick={addRule}>
               <Plus size={16} />
-              {t("新增规则")}
+              {t("Nova regra")}
             </Button>
             <Button size="sm" onClick={handleSave} disabled={!dirty || saveMutation.isPending}>
               <Save size={16} />
-              {t("保存")}
+              {t("Salvar")}
             </Button>
           </div>
         </div>
@@ -178,19 +178,19 @@ export function FirewallPage() {
             <thead>
               <tr>
                 <th>#</th>
-                <th>{t("目的地（通配符 / IP / CIDR）")}</th>
-                <th>{t("端口")}</th>
-                <th>{t("动作")}</th>
-                <th>{t("备注")}</th>
-                <th>{t("命中次数")}</th>
-                <th aria-label={t("操作")} />
+                <th>{t("Destino (curinga / IP / CIDR)")}</th>
+                <th>{t("Porta")}</th>
+                <th>{t("Ação")}</th>
+                <th>{t("Descrição")}</th>
+                <th>{t("Acertos")}</th>
+                <th aria-label={t("Ações")} />
               </tr>
             </thead>
             <tbody>
               {rules.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="muted">
-                    {t("暂无规则")}
+                    {t("Nenhuma regra")}
                   </td>
                 </tr>
               ) : null}
@@ -228,7 +228,7 @@ export function FirewallPage() {
                   <td>{rule.acertos ?? 0}</td>
                   <td>
                     <div className="subscriptions-row-actions">
-                      <Button variant="ghost" size="sm" onClick={() => move(index, -1)} disabled={index === 0} aria-label={t("上移")}>
+                      <Button variant="ghost" size="sm" onClick={() => move(index, -1)} disabled={index === 0} aria-label={t("Subir")}>
                         <ArrowUp size={14} />
                       </Button>
                       <Button
@@ -236,11 +236,11 @@ export function FirewallPage() {
                         size="sm"
                         onClick={() => move(index, 1)}
                         disabled={index === rules.length - 1}
-                        aria-label={t("下移")}
+                        aria-label={t("Descer")}
                       >
                         <ArrowDown size={14} />
                       </Button>
-                      <Button variant="ghost" size="sm" onClick={() => removeRule(index)} aria-label={t("删除规则")}>
+                      <Button variant="ghost" size="sm" onClick={() => removeRule(index)} aria-label={t("Excluir regra")}>
                         <Trash2 size={14} />
                       </Button>
                     </div>
@@ -255,29 +255,29 @@ export function FirewallPage() {
       <Card className="platform-cards-container">
         <div className="list-card-header">
           <div>
-            <h3>{t("最近拦截")}</h3>
-            <p>{t("最近 200 条拦截记录（仅内存，重启后清空）。")}</p>
+            <h3>{t("Bloqueios recentes")}</h3>
+            <p>{t("Últimas 200 decisões de bloqueio (só em memória, zeradas ao reiniciar).")}</p>
           </div>
           <Button variant="secondary" size="sm" onClick={() => void blocksQuery.refetch()} disabled={blocksQuery.isFetching}>
             <RefreshCw size={16} className={blocksQuery.isFetching ? "spin" : undefined} />
-            {t("刷新")}
+            {t("Atualizar")}
           </Button>
         </div>
         <div className="data-table-wrap">
           <table className="data-table">
             <thead>
               <tr>
-                <th>{t("时间")}</th>
-                <th>{t("主机")}</th>
-                <th>{t("端口")}</th>
-                <th>{t("来源")}</th>
+                <th>{t("Horário")}</th>
+                <th>{t("Host")}</th>
+                <th>{t("Porta")}</th>
+                <th>{t("Origem")}</th>
               </tr>
             </thead>
             <tbody>
               {blocks.length === 0 ? (
                 <tr>
                   <td colSpan={4} className="muted">
-                    {t("暂无拦截记录")}
+                    {t("Nenhum bloqueio registrado")}
                   </td>
                 </tr>
               ) : null}

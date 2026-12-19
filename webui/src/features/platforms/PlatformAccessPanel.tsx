@@ -236,26 +236,26 @@ export function PlatformAccessPanel({ platformName }: PlatformAccessPanelProps) 
     return { httpForward, socksForward, reverseUrl, curlForward, curlReverse };
   }, [platformName, account, token, proxyTokenSet, host, scheme, target]);
 
-  const copyLabel = t("复制");
-  const copiedLabel = t("已复制");
+  const copyLabel = t("Copiar");
+  const copiedLabel = t("Copiado");
   const tokenMissing = proxyTokenSet && !token.trim();
   const tokenInputValue = proxyTokenSet ? token : "";
 
   return (
     <section className="platform-detail-tabpanel platform-access-section">
       <div className="platform-drawer-section-head">
-        <h4>{t("接入方式")}</h4>
-        <p>{t("填写账号与代理 token，一键复制正向/反向代理地址。")}</p>
+        <h4>{t("Acesso")}</h4>
+        <p>{t("Informe a conta e o token do proxy para copiar as URLs do proxy direto/reverso com um clique.")}</p>
       </div>
 
       <div className="platform-access-inputs">
         <div className="field-group">
           <label className="field-label" htmlFor="access-account">
-            {t("业务账号（可选）")}
+            {t("Conta de negócio (opcional)")}
           </label>
           <Input
             id="access-account"
-            placeholder={t("例如 user_tom，留空则只按平台路由")}
+            placeholder={t("ex.: user_tom; deixe em branco para rotear só pela plataforma")}
             value={account}
             onChange={(event) => setAccount(event.target.value)}
           />
@@ -263,11 +263,11 @@ export function PlatformAccessPanel({ platformName }: PlatformAccessPanelProps) 
 
         <div className="field-group">
           <label className="field-label field-label-with-info" htmlFor="access-token">
-            <span>{t("代理 token")}</span>
+            <span>{t("Token do proxy")}</span>
             <span
               className="subscription-info-icon"
-              title={t("即后端 RESIN_PROXY_TOKEN。仅保存在浏览器本地，不会上传服务器。")}
-              aria-label={t("即后端 RESIN_PROXY_TOKEN。仅保存在浏览器本地，不会上传服务器。")}
+              title={t("É o RESIN_PROXY_TOKEN do backend. Fica armazenado apenas no seu navegador e nunca é enviado ao servidor.")}
+              aria-label={t("É o RESIN_PROXY_TOKEN do backend. Fica armazenado apenas no seu navegador e nunca é enviado ao servidor.")}
               tabIndex={0}
             >
               <Info size={13} />
@@ -276,7 +276,7 @@ export function PlatformAccessPanel({ platformName }: PlatformAccessPanelProps) 
           <Input
             id="access-token"
             type="password"
-            placeholder={proxyTokenSet ? t("填写 RESIN_PROXY_TOKEN") : t("当前代理免认证，无需填写")}
+            placeholder={proxyTokenSet ? t("Informe o RESIN_PROXY_TOKEN") : t("O proxy atual não exige autenticação; token não necessário")}
             value={tokenInputValue}
             onChange={(event) => {
               if (proxyTokenSet) {
@@ -288,28 +288,28 @@ export function PlatformAccessPanel({ platformName }: PlatformAccessPanelProps) 
           />
           {tokenMissing ? (
             <p className="muted" style={{ marginTop: 4, fontSize: 12 }}>
-              {t("尚未填写 token，地址中将以 <token> 占位，请替换为实际值。")}
+              {t("Token não informado; as URLs usam <token> como marcador — substitua pelo valor real.")}
             </p>
           ) : null}
         </div>
       </div>
 
       <div className="platform-access-group">
-        <h5>{t("正向代理")}</h5>
+        <h5>{t("Proxy direto")}</h5>
         <CopyField
-          label={t("HTTP 正向代理")}
+          label={t("Proxy HTTP direto")}
           value={urls.httpForward}
           copyLabel={copyLabel}
           copiedLabel={copiedLabel}
         />
         <CopyField
-          label={t("SOCKS5 正向代理")}
+          label={t("Proxy SOCKS5 direto")}
           value={urls.socksForward}
           copyLabel={copyLabel}
           copiedLabel={copiedLabel}
         />
         <CopyField
-          label={t("curl 示例")}
+          label={t("Exemplo com curl")}
           value={urls.curlForward}
           copyLabel={copyLabel}
           copiedLabel={copiedLabel}
@@ -317,14 +317,14 @@ export function PlatformAccessPanel({ platformName }: PlatformAccessPanelProps) 
       </div>
 
       <div className="platform-access-group">
-        <h5>{t("反向代理")}</h5>
+        <h5>{t("Proxy reverso")}</h5>
         <div className="field-group">
           <label className="field-label" htmlFor="access-target">
-            {t("目标网址")}
+            {t("URL de destino")}
           </label>
           <Input
             id="access-target"
-            placeholder={t("例如 https://api.ipify.org")}
+            placeholder={t("ex.: https://api.ipify.org")}
             value={target}
             onChange={(event) => setTarget(event.target.value)}
           />
@@ -332,13 +332,13 @@ export function PlatformAccessPanel({ platformName }: PlatformAccessPanelProps) 
         {urls.reverseUrl ? (
           <>
             <CopyField
-              label={t("反向代理地址")}
+              label={t("URL do proxy reverso")}
               value={urls.reverseUrl}
               copyLabel={copyLabel}
               copiedLabel={copiedLabel}
             />
             <CopyField
-              label={t("curl 示例")}
+              label={t("Exemplo com curl")}
               value={urls.curlReverse}
               copyLabel={copyLabel}
               copiedLabel={copiedLabel}
@@ -346,7 +346,7 @@ export function PlatformAccessPanel({ platformName }: PlatformAccessPanelProps) 
           </>
         ) : (
           <p className="muted" style={{ fontSize: 12 }}>
-            {t("请输入合法的 http/https 目标网址以生成反向代理地址。")}
+            {t("Informe uma URL de destino http/https válida para gerar a URL do proxy reverso.")}
           </p>
         )}
       </div>

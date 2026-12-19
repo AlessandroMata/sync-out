@@ -42,7 +42,7 @@ export function OffsetPagination({
   return (
     <div className="nodes-pagination">
       <p className="nodes-pagination-meta">
-        {t("第 {{page}} / {{pages}} 页 · 显示 {{start}}-{{end}} / {{total}}", {
+        {t("Página {{page}} / {{pages}} · Exibindo {{start}}-{{end}} / {{total}}", {
           page: normalizedPage + 1,
           pages: normalizedTotalPages,
           start: pageStart,
@@ -52,7 +52,7 @@ export function OffsetPagination({
       </p>
       <div className="nodes-pagination-controls">
         <label className="nodes-page-size">
-          <span>{t("每页")}</span>
+          <span>{t("Por página")}</span>
           <Select disabled={disabled} value={String(pageSize)} onChange={(event) => onPageSizeChange(Number(event.target.value))}>
             {pageSizeOptions.map((size) => (
               <option key={size} value={size}>
@@ -63,11 +63,11 @@ export function OffsetPagination({
         </label>
 
         <label className="nodes-page-jump">
-          <span>{t("跳至")}</span>
+          <span>{t("Ir para")}</span>
           <Select
             value={String(normalizedPage)}
             onChange={(event) => jumpTo(Number(event.target.value))}
-            aria-label={t("选择页码")}
+            aria-label={t("Selecionar página")}
             disabled={disabled}
           >
             {pageOptions.map((index) => (
@@ -76,11 +76,11 @@ export function OffsetPagination({
               </option>
             ))}
           </Select>
-          <span>{t("页")}</span>
+          <span>{t("Página")}</span>
         </label>
 
         <Button variant="secondary" size="sm" onClick={() => jumpTo(normalizedPage - 1)} disabled={disabled || normalizedPage <= 0}>
-          {t("上一页")}
+          {t("Anterior")}
         </Button>
         <Button
           variant="secondary"
@@ -88,7 +88,7 @@ export function OffsetPagination({
           onClick={() => jumpTo(normalizedPage + 1)}
           disabled={disabled || normalizedPage >= normalizedTotalPages - 1}
         >
-          {t("下一页")}
+          {t("Próxima")}
         </Button>
       </div>
     </div>

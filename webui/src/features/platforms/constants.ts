@@ -19,18 +19,18 @@ export const emptyAccountBehaviors: PlatformEmptyAccountBehavior[] = [
 ];
 
 export const allocationPolicyLabel: Record<PlatformAllocationPolicy, string> = {
-  BALANCED: "均衡",
-  PREFER_LOW_LATENCY: "优先低延迟",
-  PREFER_IDLE_IP: "优先空闲出口 IP",
+  BALANCED: "Equilibrado",
+  PREFER_LOW_LATENCY: "Priorizar baixa latência",
+  PREFER_IDLE_IP: "Priorizar IP de saída ocioso",
 };
 
 export const missActionLabel: Record<PlatformMissAction, string> = {
-  TREAT_AS_EMPTY: "按空账号处理",
-  REJECT: "拒绝代理请求",
+  TREAT_AS_EMPTY: "Tratar como conta vazia",
+  REJECT: "Rejeitar requisições de proxy",
 };
 
 export const emptyAccountBehaviorLabel: Record<PlatformEmptyAccountBehavior, string> = {
-  RANDOM: "随机路由",
-  FIXED_HEADER: "提取指定请求头作为 Account",
-  ACCOUNT_HEADER_RULE: "按照全局请求头规则提取 Account",
+  RANDOM: "Rotear aleatoriamente",
+  FIXED_HEADER: "Extrair cabeçalhos especificados como Conta",
+  ACCOUNT_HEADER_RULE: "Extrair Conta pelas regras globais de cabeçalho",
 };

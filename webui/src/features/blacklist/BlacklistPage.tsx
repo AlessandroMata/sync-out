@@ -71,7 +71,7 @@ export function BlacklistPage() {
   const liberarMutation = useMutation({
     mutationFn: ({ id, motivo: reason }: { id: number; motivo: string }) => liberarBloqueio(id, reason),
     onSuccess: async () => {
-      showToast("success", t("封禁已解除"));
+      showToast("success", t("Bloqueio liberado"));
       setTarget(null);
       setMotivoLiberacao("");
       await queryClient.invalidateQueries({ queryKey: ["blacklist"] });
@@ -100,7 +100,7 @@ export function BlacklistPage() {
       return;
     }
     if (!reason) {
-      showToast("error", t("解除原因必填"));
+      showToast("error", t("O motivo da liberação é obrigatório"));
       return;
     }
     liberarMutation.mutate({ id: target.id, motivo: reason });
@@ -112,16 +112,16 @@ export function BlacklistPage() {
     <section className="platform-page">
       <header className="module-header">
         <div>
-          <h2>{t("黑名单")}</h2>
+          <h2>{t("Blacklist")}</h2>
           <p className="module-description">
             {resumo
-              ? t("{{ips}} 个 IP 被封禁，涉及 {{tribunais}} 个法院", { ips: resumo.ips_barrados, tribunais: resumo.tribunais })
-              : t("正在加载黑名单...")}
+              ? t("{{ips}} IPs barrados em {{tribunais}} tribunais", { ips: resumo.ips_barrados, tribunais: resumo.tribunais })
+              : t("Carregando blacklist...")}
           </p>
         </div>
         <Button variant="secondary" size="sm" onClick={() => void query.refetch()} disabled={query.isFetching}>
           <RefreshCw size={16} className={query.isFetching ? "spin" : undefined} />
-          {t("刷新")}
+          {t("Atualizar")}
         </Button>
       </header>
 
@@ -130,28 +130,28 @@ export function BlacklistPage() {
       <Card className="platform-cards-container">
         <div className="list-card-header">
           <div>
-            <h3>{t("被封禁的出口")}</h3>
-            <p>{t("按法院列出当前被封禁的出口 IP；剩余时间在本地实时倒计时。")}</p>
+            <h3>{t("Saídas barradas")}</h3>
+            <p>{t("IPs de saída barrados por tribunal; o tempo restante conta regressivamente ao vivo no navegador.")}</p>
           </div>
           <div className="endpoint-toolbar-actions">
-            <Select aria-label={t("法院")} value={chave} onChange={(event) => setChave(event.target.value)}>
-              <option value="">{t("全部法院")}</option>
+            <Select aria-label={t("Tribunais")} value={chave} onChange={(event) => setChave(event.target.value)}>
+              <option value="">{t("Todos os tribunais")}</option>
               {chaves.map(([key, label]) => (
                 <option key={key} value={key}>
                   {label || key}
                 </option>
               ))}
             </Select>
-            <Select aria-label={t("原因")} value={motivo} onChange={(event) => setMotivo(event.target.value)}>
-              <option value="">{t("全部原因")}</option>
+            <Select aria-label={t("Motivo")} value={motivo} onChange={(event) => setMotivo(event.target.value)}>
+              <option value="">{t("Todos os motivos")}</option>
               {motivos.map((value) => (
                 <option key={value} value={value}>
                   {value}
                 </option>
               ))}
             </Select>
-            <Select aria-label={t("类型")} value={tipo} onChange={(event) => setTipo(event.target.value)}>
-              <option value="">{t("全部类型")}</option>
+            <Select aria-label={t("Tipo")} value={tipo} onChange={(event) => setTipo(event.target.value)}>
+              <option value="">{t("Todos os tipos")}</option>
               {tipos.map((value) => (
                 <option key={value} value={value}>
                   {value}
@@ -172,25 +172,25 @@ export function BlacklistPage() {
           <table className="data-table">
             <thead>
               <tr>
-                <th aria-label={t("证据")} />
+                <th aria-label={t("Evidência")} />
                 <th>IP</th>
-                <th>{t("出口")}</th>
-                <th>{t("类型")}</th>
-                <th>{t("法院")}</th>
-                <th>{t("原因")}</th>
-                <th>{t("来源")}</th>
-                <th>{t("开始")}</th>
-                <th>{t("结束")}</th>
-                <th>{t("剩余时间")}</th>
-                <th>{t("7 天内次数")}</th>
-                <th aria-label={t("操作")} />
+                <th>{t("Saída")}</th>
+                <th>{t("Tipo")}</th>
+                <th>{t("Tribunais")}</th>
+                <th>{t("Motivo")}</th>
+                <th>{t("Origem")}</th>
+                <th>{t("Início")}</th>
+                <th>{t("Fim")}</th>
+                <th>{t("Tempo restante")}</th>
+                <th>{t("Vezes em 7 dias")}</th>
+                <th aria-label={t("Ações")} />
               </tr>
             </thead>
             <tbody>
               {visible.length === 0 ? (
                 <tr>
                   <td colSpan={12} className="muted">
-                    {query.isLoading ? t("正在加载黑名单...") : t("暂无被封禁的出口")}
+                    {query.isLoading ? t("Carregando blacklist...") : t("Nenhuma saída barrada")}
                   </td>
                 </tr>
               ) : null}
@@ -207,7 +207,7 @@ export function BlacklistPage() {
                           size="sm"
                           onClick={() => toggle(item.id)}
                           aria-expanded={open}
-                          aria-label={open ? t("收起证据") : t("展开证据")}
+                          aria-label={open ? t("Ocultar evidência") : t("Mostrar evidência")}
                         >
                           {open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
                         </Button>
@@ -219,8 +219,8 @@ export function BlacklistPage() {
                         <div>{item.chave}</div>
                         <div className="muted">{item.rotulo}</div>
                         {danger ? (
-                          <Badge variant="danger" title={t("该法院所有可用出口均被封禁")}>
-                            {t("无出口")}
+                          <Badge variant="danger" title={t("Todas as saídas elegíveis deste tribunal estão barradas")}>
+                            {t("sem saída")}
                           </Badge>
                         ) : null}
                       </td>
@@ -235,7 +235,7 @@ export function BlacklistPage() {
                       <td>
                         <Button variant="secondary" size="sm" onClick={() => setTarget(item)}>
                           <Unlock size={14} />
-                          {t("立即解除")}
+                          {t("Liberar agora")}
                         </Button>
                       </td>
                     </tr>
@@ -243,8 +243,8 @@ export function BlacklistPage() {
                       <tr className={danger ? "blacklist-row-danger" : undefined}>
                         <td />
                         <td colSpan={11}>
-                          <strong>{t("证据")}: </strong>
-                          {item.evidencia ? <span style={{ whiteSpace: "pre-wrap" }}>{item.evidencia}</span> : <span className="muted">{t("无证据")}</span>}
+                          <strong>{t("Evidência")}: </strong>
+                          {item.evidencia ? <span style={{ whiteSpace: "pre-wrap" }}>{item.evidencia}</span> : <span className="muted">{t("Sem evidência")}</span>}
                         </td>
                       </tr>
                     ) : null}
@@ -257,11 +257,11 @@ export function BlacklistPage() {
       </Card>
 
       {target ? (
-        <div className="modal-overlay" role="dialog" aria-modal="true" aria-label={t("立即解除")}>
+        <div className="modal-overlay" role="dialog" aria-modal="true" aria-label={t("Liberar agora")}>
           <Card className="modal-card">
             <div className="modal-header">
-              <h3>{t("立即解除")}</h3>
-              <Button variant="ghost" size="sm" onClick={closeModal} aria-label={t("关闭")}>
+              <h3>{t("Liberar agora")}</h3>
+              <Button variant="ghost" size="sm" onClick={closeModal} aria-label={t("Fechar")}>
                 <X size={16} />
               </Button>
             </div>
@@ -271,7 +271,7 @@ export function BlacklistPage() {
               </p>
               <div className="field-group">
                 <label className="field-label" htmlFor="blacklist-liberar-motivo">
-                  {t("解除原因")}
+                  {t("Motivo da liberação")}
                 </label>
                 <Textarea
                   id="blacklist-liberar-motivo"
@@ -283,10 +283,10 @@ export function BlacklistPage() {
               </div>
               <div className="detail-actions" style={{ justifyContent: "flex-end" }}>
                 <Button type="submit" disabled={liberarMutation.isPending || !motivoLiberacao.trim()}>
-                  {t("确认解除")}
+                  {t("Confirmar liberação")}
                 </Button>
                 <Button variant="secondary" onClick={closeModal}>
-                  {t("取消")}
+                  {t("Cancelar")}
                 </Button>
               </div>
             </form>

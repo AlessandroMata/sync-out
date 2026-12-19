@@ -445,7 +445,7 @@ export function NodesPage() {
     mutationFn: async (hash: string) => reconnectNode(hash),
     onSuccess: async (result) => {
       await refreshNodes();
-      showToast("success", t("重连完成：出口 IP={{ip}}", { ip: result.egress_ip || "—" }));
+      showToast("success", t("Reconexão concluída: IP de saída={{ip}}", { ip: result.egress_ip || "—" }));
     },
     onError: async (error) => {
       await refreshNodes();
@@ -463,7 +463,7 @@ export function NodesPage() {
     mutationFn: async (hash: string) => trocarIP(hash),
     onSuccess: async (result) => {
       await refreshNodes();
-      showToast("success", t("IP 已更换：{{old}} → {{new}}", { old: result.ip_antigo || "—", new: result.ip_novo || "—" }));
+      showToast("success", t("IP trocado: {{old}} → {{new}}", { old: result.ip_antigo || "—", new: result.ip_novo || "—" }));
     },
     onError: async (error) => {
       await refreshNodes();
@@ -506,7 +506,7 @@ export function NodesPage() {
     mutationFn: reconnectAllNodes,
     onSuccess: async (result) => {
       await refreshNodes();
-      showToast("success", t("已重连 {{count}} 个节点", { count: result.reconnected }));
+      showToast("success", t("{{count}} saídas reconectadas", { count: result.reconnected }));
     },
     onError: (error) => showToast("error", formatApiErrorMessage(error, t)),
   });
@@ -517,7 +517,7 @@ export function NodesPage() {
       await refreshNodes();
       showToast(
         "success",
-        t("出口探测完成：出口 IP={{ip}}，区域={{region}}，延迟={{latency}}", {
+        t("Sondagem de saída concluída: IP de saída={{ip}}, região={{region}}, latência={{latency}}", {
           ip: result.egress_ip || "—",
           region: result.region || "—",
           latency: formatLatency(result.latency_ewma_ms),
@@ -534,7 +534,7 @@ export function NodesPage() {
     mutationFn: async (hash: string) => probeLatency(hash),
     onSuccess: async (result) => {
       await refreshNodes();
-      showToast("success", t("延迟探测完成：延迟={{latency}}", { latency: formatLatency(result.latency_ewma_ms) }));
+      showToast("success", t("Sondagem de latência concluída: latência={{latency}}", { latency: formatLatency(result.latency_ewma_ms) }));
     },
     onError: async (error) => {
       await refreshNodes();
@@ -650,7 +650,7 @@ export function NodesPage() {
   };
 
   const col = createColumnHelper<NodeSummary>();
-  const tipoLabel = (v: string) => (v === "datacenter" ? t("机房") : v === "residencial" ? t("住宅") : v.toUpperCase());
+  const tipoLabel = (v: string) => (v === "datacenter" ? t("Datacenter") : v === "residencial" ? t("Residencial") : v.toUpperCase());
 
   const nodeColumns = [
     col.display({
@@ -658,7 +658,7 @@ export function NodesPage() {
       header: () => (
         <input
           type="checkbox"
-          aria-label={t("已选节点")}
+          aria-label={t("Saídas selecionadas")}
           checked={nodes.length > 0 && nodes.every((n) => checked.includes(n.node_hash))}
           onChange={(event) => setChecked(event.target.checked ? nodes.map((n) => n.node_hash) : [])}
           onClick={(event) => event.stopPropagation()}
@@ -690,7 +690,7 @@ export function NodesPage() {
       id: "tag",
       header: () => (
         <button type="button" className="table-sort-btn" onClick={() => changeSort("tag")}>
-          {t("节点名")}
+          {t("Nome da saída")}
           <span>{sortIndicator(sortBy === "tag", sortOrder)}</span>
         </button>
       ),
@@ -701,9 +701,9 @@ export function NodesPage() {
           <div className="nodes-tag-cell">
             <span title={info.getValue() as string}>{info.getValue() as string}</span>
             {node.chain_proxy && (
-              <small title={relayName || t("未分配")}>
-                {t("线路：")}
-                {relayName || <em>{t("未分配")}</em>}
+              <small title={relayName || t("Não atribuída")}>
+                {t("Retransmissão: ")}
+                {relayName || <em>{t("Não atribuída")}</em>}
               </small>
             )}
           </div>
@@ -714,7 +714,7 @@ export function NodesPage() {
       meta: { cls: "col-md" },
       header: () => (
         <button type="button" className="table-sort-btn" onClick={() => changeSort("region")}>
-          {t("区域")}
+          {t("Região")}
           <span>{sortIndicator(sortBy === "region", sortOrder)}</span>
         </button>
       ),
@@ -728,7 +728,7 @@ export function NodesPage() {
       },
     }),
     col.accessor("egress_ip", {
-      header: t("出口 IP"),
+      header: t("IP de saída"),
       cell: (info) => {
         const val = cleanIP(info.getValue());
         return (
@@ -740,7 +740,7 @@ export function NodesPage() {
     }),
     col.display({
       id: "active_connections",
-      header: t("连接数"),
+      header: t("Conexões"),
       cell: (info) => {
         const n = info.row.original.active_connections ?? 0;
         return <span style={{ fontWeight: n > 0 ? 600 : 400 }}>{n}</span>;
@@ -748,7 +748,7 @@ export function NodesPage() {
     }),
     col.display({
       id: "traffic",
-      header: t("流量"),
+      header: t("Tráfego"),
       cell: (info) => {
         const node = info.row.original;
         const rx = node.rx_bytes_per_sec ?? 0;
@@ -764,7 +764,7 @@ export function NodesPage() {
     col.display({
       id: "reference_latency_ms",
       meta: { cls: "col-md" },
-      header: t("参考延迟"),
+      header: t("Latência de referência"),
       cell: (info) => {
         const node = info.row.original;
         const latencyMs = displayableReferenceLatencyMs(node);
@@ -780,14 +780,14 @@ export function NodesPage() {
     }),
     col.accessor("last_latency_probe_attempt", {
       meta: { cls: "col-lo" },
-      header: t("上次探测"),
+      header: t("Última sondagem"),
       cell: (info) => formatRelativeTime(info.getValue()),
     }),
     col.accessor("priority", {
       meta: { cls: "col-md" },
       header: () => (
         <button type="button" className="table-sort-btn" onClick={() => changeSort("priority")}>
-          {t("优先级")}
+          {t("Prioridade")}
           <span>{sortIndicator(sortBy === "priority", sortOrder)}</span>
         </button>
       ),
@@ -796,17 +796,17 @@ export function NodesPage() {
           value={info.getValue()}
           min={0}
           max={65535}
-          title={t("优先级（越小越优先，0-65535）")}
+          title={t("Prioridade (menor = preferida, 0-65535)")}
           onSave={(priority) => routingMutation.mutate({ hash: info.row.original.node_hash, patch: { priority } })}
         />
       ),
     }),
     col.accessor("tipo", {
-      header: t("出口类型"),
+      header: t("Tipo de saída"),
       cell: (info) => (
         <Select
           value={info.getValue() || "datacenter"}
-          aria-label={t("出口类型")}
+          aria-label={t("Tipo de saída")}
           onChange={(event) => routingMutation.mutate({ hash: info.row.original.node_hash, patch: { tipo: event.target.value } })}
         >
           {EGRESS_TIPOS.map((v) => (
@@ -819,7 +819,7 @@ export function NodesPage() {
       id: "pool",
       header: () => (
         <button type="button" className="table-sort-btn" onClick={() => changeSort("pool")}>
-          {t("所属池")}
+          {t("Pool")}
           <span>{sortIndicator(sortBy === "pool", sortOrder)}</span>
         </button>
       ),
@@ -828,10 +828,10 @@ export function NodesPage() {
           <PoolBadge nome={info.getValue()} cor={poolList.find((p) => p.nome === info.getValue())?.cor} />
           <Select
             value={info.getValue()}
-            aria-label={t("所属池")}
+            aria-label={t("Pool")}
             onChange={(event) => routingMutation.mutate({ hash: info.row.original.node_hash, patch: { pool: event.target.value } })}
           >
-            <option value="">{t("无池")}</option>
+            <option value="">{t("Sem pool")}</option>
             {poolList.map((p) => (
               <option key={p.nome} value={p.nome}>{p.nome}</option>
             ))}
@@ -841,13 +841,13 @@ export function NodesPage() {
     }),
     col.accessor("weight", {
       meta: { cls: "col-md" },
-      header: t("权重"),
+      header: t("Peso"),
       cell: (info) => (
         <RoutingNumberInput
           value={info.getValue()}
           min={1}
           max={1000}
-          title={t("权重（同优先级内按比例分配，1-1000）")}
+          title={t("Peso (proporção dentro da mesma prioridade, 1-1000)")}
           onSave={(weight) => routingMutation.mutate({ hash: info.row.original.node_hash, patch: { weight } })}
         />
       ),
@@ -856,7 +856,7 @@ export function NodesPage() {
       meta: { cls: "col-lo" },
       header: () => (
         <button type="button" className="table-sort-btn" onClick={() => changeSort("failure_count")}>
-          {t("连续失败")}
+          {t("Falhas consecutivas")}
           <span>{sortIndicator(sortBy === "failure_count", sortOrder)}</span>
         </button>
       ),
@@ -867,22 +867,22 @@ export function NodesPage() {
     }),
     col.display({
       id: "status",
-      header: t("状态"),
+      header: t("Status"),
       cell: (info) => {
         const node = info.row.original;
         const status = getNodeDisplayStatus(node);
-        if (status === "disabled") return <Badge variant="neutral">{t("禁用")}</Badge>;
-        if (status === "error") return <Badge variant="danger">{t("错误")}</Badge>;
-        if (status === "pending_test") return <Badge variant="muted">{t("待测")}</Badge>;
-        if (status === "circuit_open") return <Badge variant="warning">{t("熔断")}</Badge>;
-        return <Badge variant="success">{t("健康")}</Badge>;
+        if (status === "disabled") return <Badge variant="neutral">{t("Desativado")}</Badge>;
+        if (status === "error") return <Badge variant="danger">{t("Erro")}</Badge>;
+        if (status === "pending_test") return <Badge variant="muted">{t("Aguardando teste")}</Badge>;
+        if (status === "circuit_open") return <Badge variant="warning">{t("Circuito aberto")}</Badge>;
+        return <Badge variant="success">{t("Saudável")}</Badge>;
       },
     }),
     col.accessor("created_at", {
       meta: { cls: "col-lo" },
       header: () => (
         <button type="button" className="table-sort-btn" onClick={() => changeSort("created_at")}>
-          {t("创建时间")}
+          {t("Criado em")}
           <span>{sortIndicator(sortBy === "created_at", sortOrder)}</span>
         </button>
       ),
@@ -903,7 +903,7 @@ export function NodesPage() {
     }),
     col.display({
       id: "actions",
-      header: t("操作"),
+      header: t("Ações"),
       cell: (info) => {
         const node = info.row.original;
         return (
@@ -911,7 +911,7 @@ export function NodesPage() {
             <Button
               size="sm"
               variant="ghost"
-              title={t("触发出口探测")}
+              title={t("Disparar sondagem de saída")}
               onClick={() => void runProbeEgress(node.node_hash)}
               disabled={isProbePending(node.node_hash, "egress")}
             >
@@ -920,7 +920,7 @@ export function NodesPage() {
             <Button
               size="sm"
               variant="ghost"
-              title={t("重连")}
+              title={t("Reconectar")}
               onClick={() => reconnectMutation.mutate(node.node_hash)}
               disabled={reconnectMutation.isPending && reconnectMutation.variables === node.node_hash}
             >
@@ -930,10 +930,10 @@ export function NodesPage() {
               <Button
                 size="sm"
                 variant="ghost"
-                title={t("换 IP")}
+                title={t("Trocar IP")}
                 onClick={() => {
                   const name = node.display_tag || node.node_hash;
-                  if (window.confirm(t("确认更换节点 {{name}} 的 NordVPN 服务器？出口 IP 会变化，租约会迁移到新服务器。", { name }))) {
+                  if (window.confirm(t("Trocar o servidor NordVPN do node {{name}}? O IP de saída muda e os leases migram para o novo servidor.", { name }))) {
                     trocarIPMutation.mutate(node.node_hash);
                   }
                 }}
@@ -945,7 +945,7 @@ export function NodesPage() {
             <Button
               size="sm"
               variant="ghost"
-              title={t("触发延迟探测")}
+              title={t("Disparar sondagem de latência")}
               onClick={() => void runProbeLatency(node.node_hash)}
               disabled={isProbePending(node.node_hash, "latency")}
             >
@@ -961,8 +961,8 @@ export function NodesPage() {
     <section className="nodes-page">
       <header className="module-header">
         <div>
-          <h2>{t("节点池")}</h2>
-          <p className="module-description">{t("快速定位异常节点并进行探测处理。")}</p>
+          <h2>{t("Pool de saídas")}</h2>
+          <p className="module-description">{t("Localize rapidamente saídas anormais e sonde-as.")}</p>
         </div>
       </header>
 
@@ -971,8 +971,8 @@ export function NodesPage() {
       <Card className="filter-card platform-list-card platform-directory-card">
         <div className="list-card-header">
           <div>
-            <h3>{t("节点列表")}</h3>
-            <p>{t("共 {{total}} 个节点，{{healthy}} 个健康 IP", { total: nodesPage.total, healthy: nodesPage.unique_healthy_egress_ips })}</p>
+            <h3>{t("Lista de saídas")}</h3>
+            <p>{t("{{total}} saídas, {{healthy}} IPs saudáveis", { total: nodesPage.total, healthy: nodesPage.unique_healthy_egress_ips })}</p>
           </div>
 
           <div
@@ -986,20 +986,20 @@ export function NodesPage() {
           >
             <div style={NODE_FILTER_ITEM_STYLE}>
               <label htmlFor="node-tag-keyword" style={{ fontSize: "0.75rem", color: "var(--text-secondary)" }}>
-                {t("节点名")}
+                {t("Nome da saída")}
               </label>
               <Input
                 id="node-tag-keyword"
                 value={draftFilters.tag_keyword}
                 onChange={(event) => handleFilterChange("tag_keyword", event.target.value)}
-                placeholder={t("模糊搜索")}
+                placeholder={t("Busca aproximada")}
                 style={NODE_FILTER_CONTROL_STYLE}
               />
             </div>
 
             <div style={NODE_FILTER_ITEM_STYLE}>
               <label htmlFor="node-platform-id" style={{ fontSize: "0.75rem", color: "var(--text-secondary)" }}>
-                {t("被此平台路由")}
+                {t("Roteada por esta plataforma")}
               </label>
               <Select
                 id="node-platform-id"
@@ -1007,7 +1007,7 @@ export function NodesPage() {
                 onChange={(event) => handleFilterChange("platform_id", event.target.value)}
                 style={NODE_FILTER_CONTROL_STYLE}
               >
-                <option value="">{t("无限制")}</option>
+                <option value="">{t("Sem limite")}</option>
                 {platforms.map((p) => (
                   <option key={p.id} value={p.id}>
                     {p.name}
@@ -1018,7 +1018,7 @@ export function NodesPage() {
 
             <div style={NODE_FILTER_ITEM_STYLE}>
               <label htmlFor="node-subscription-id" style={{ fontSize: "0.75rem", color: "var(--text-secondary)" }}>
-                {t("来自此订阅")}
+                {t("Desta lista de saídas")}
               </label>
               <Select
                 id="node-subscription-id"
@@ -1026,7 +1026,7 @@ export function NodesPage() {
                 onChange={(event) => handleFilterChange("subscription_id", event.target.value)}
                 style={NODE_FILTER_CONTROL_STYLE}
               >
-                <option value="">{t("全部")}</option>
+                <option value="">{t("Todos")}</option>
                 {subscriptions.map((s) => (
                   <option key={s.id} value={s.id}>
                     {s.name}
@@ -1037,7 +1037,7 @@ export function NodesPage() {
 
             <div style={NODE_FILTER_ITEM_STYLE}>
               <label htmlFor="node-region" style={{ fontSize: "0.75rem", color: "var(--text-secondary)" }}>
-                {t("区域")}
+                {t("Região")}
               </label>
               <Select
                 id="node-region"
@@ -1045,7 +1045,7 @@ export function NodesPage() {
                 onChange={(event) => handleFilterChange("region", event.target.value)}
                 style={NODE_FILTER_CONTROL_STYLE}
               >
-                <option value="">{t("全部")}</option>
+                <option value="">{t("Todos")}</option>
                 {allRegions.map((r) => (
                   <option key={r.code} value={r.code}>
                     {r.name}
@@ -1056,7 +1056,7 @@ export function NodesPage() {
 
             <div style={NODE_FILTER_ITEM_STYLE}>
               <label htmlFor="node-egress-ip" style={{ fontSize: "0.75rem", color: "var(--text-secondary)" }}>
-                {t("出口 IP")}
+                {t("IP de saída")}
               </label>
               <Input
                 id="node-egress-ip"
@@ -1069,7 +1069,7 @@ export function NodesPage() {
 
             <div style={NODE_FILTER_ITEM_STYLE}>
               <label htmlFor="node-status" style={{ fontSize: "0.75rem", color: "var(--text-secondary)" }}>
-                {t("状态")}
+                {t("Status")}
               </label>
               <Select
                 id="node-status"
@@ -1077,26 +1077,26 @@ export function NodesPage() {
                 onChange={(event) => handleFilterChange("status", event.target.value)}
                 style={NODE_FILTER_CONTROL_STYLE}
               >
-                <option value="all">{t("全部")}</option>
-                <option value="healthy">{t("健康")}</option>
-                <option value="circuit_open">{t("熔断 / 待测")}</option>
-                <option value="error">{t("错误")}</option>
-                <option value="disabled">{t("禁用")}</option>
+                <option value="all">{t("Todos")}</option>
+                <option value="healthy">{t("Saudável")}</option>
+                <option value="circuit_open">{t("Circuito aberto / aguardando teste")}</option>
+                <option value="error">{t("Erro")}</option>
+                <option value="disabled">{t("Desativado")}</option>
               </Select>
             </div>
 
             <div style={{ display: "flex", gap: "0.5rem", marginBottom: "0.125rem", marginLeft: "auto" }}>
               <Button size="sm" variant="secondary" onClick={refreshNodes} disabled={nodesQuery.isFetching} style={{ minHeight: "32px", height: "32px", padding: "0 0.75rem", display: "flex", alignItems: "center", gap: "0.25rem" }}>
                 <RefreshCw size={16} className={nodesQuery.isFetching ? "spin" : undefined} />
-                {t("刷新")}
+                {t("Atualizar")}
               </Button>
               <Button size="sm" variant="secondary" onClick={() => reconnectAllMutation.mutate()} disabled={reconnectAllMutation.isPending} style={{ minHeight: "32px", height: "32px", padding: "0 0.75rem", display: "flex", alignItems: "center", gap: "0.25rem" }}>
                 <Plug size={16} />
-                {reconnectAllMutation.isPending ? t("重连中...") : t("全部重连")}
+                {reconnectAllMutation.isPending ? t("Reconectando...") : t("Reconectar todas")}
               </Button>
               <Button size="sm" variant="secondary" onClick={resetFilters} style={{ minHeight: "32px", height: "32px", padding: "0 0.75rem", display: "flex", alignItems: "center", gap: "0.25rem" }}>
                 <Eraser size={16} />
-                {t("重置")}
+                {t("Redefinir")}
               </Button>
             </div>
           </div>
@@ -1104,7 +1104,7 @@ export function NodesPage() {
       </Card>
 
       <Card className="nodes-table-card platform-cards-container subscriptions-table-card">
-        {nodesQuery.isLoading ? <p className="muted">{t("正在加载节点数据...")}</p> : null}
+        {nodesQuery.isLoading ? <p className="muted">{t("Carregando dados das saídas...")}</p> : null}
 
         {nodesQuery.isError ? (
           <div className="callout callout-error">
@@ -1116,21 +1116,21 @@ export function NodesPage() {
         {!nodesQuery.isLoading && !nodes.length ? (
           <div className="empty-box">
             <Sparkles size={16} />
-            <p>{t("没有匹配的节点")}</p>
+            <p>{t("Nenhuma saída corresponde")}</p>
           </div>
         ) : null}
 
         {checked.length ? (
           <div className="row-gap-sm">
-            <span>{t("已选节点")}: {checked.length}</span>
-            <Select value={movePool} aria-label={t("移入池")} onChange={(event) => setMovePool(event.target.value)}>
-              <option value="">{t("无池")}</option>
+            <span>{t("Saídas selecionadas")}: {checked.length}</span>
+            <Select value={movePool} aria-label={t("Mover para pool")} onChange={(event) => setMovePool(event.target.value)}>
+              <option value="">{t("Sem pool")}</option>
               {poolList.map((p) => (
                 <option key={p.nome} value={p.nome}>{p.nome}</option>
               ))}
             </Select>
             <Button disabled={moveMutation.isPending} onClick={() => moveMutation.mutate({ pool: movePool, hashes: checked })}>
-              {t("移入池")}
+              {t("Mover para pool")}
             </Button>
           </div>
         ) : null}
@@ -1160,7 +1160,7 @@ export function NodesPage() {
           className="drawer-overlay"
           role="dialog"
           aria-modal="true"
-          aria-label={t("节点详情 {{name}}", { name: firstTag(detailNode) })}
+          aria-label={t("Detalhes da saída {{name}}", { name: firstTag(detailNode) })}
           onClick={() => setDrawerOpen(false)}
         >
           <Card className="drawer-panel" onClick={(event) => event.stopPropagation()}>
@@ -1173,7 +1173,7 @@ export function NodesPage() {
                 <Button
                   variant="ghost"
                   size="sm"
-                  aria-label={t("关闭详情面板")}
+                  aria-label={t("Fechar painel de detalhes")}
                   onClick={() => setDrawerOpen(false)}
                 >
                   <X size={16} />
@@ -1184,56 +1184,56 @@ export function NodesPage() {
             <div className="platform-drawer-layout">
               <section className="platform-drawer-section">
                 <div className="platform-drawer-section-head">
-                  <h4>{t("节点状态")}</h4>
-                  <p>{t("节点的网络出口、探测状态以及失败历史。")}</p>
+                  <h4>{t("Status da saída")}</h4>
+                  <p>{t("Saída de rede, status das sondagens e histórico de falhas da saída.")}</p>
                 </div>
 
                 <div className="stats-grid">
                   <div>
-                    <span>{t("创建时间")}</span>
+                    <span>{t("Criado em")}</span>
                     <p>{formatDateTime(detailNode.created_at)}</p>
                   </div>
                   <div>
-                    <span>{t("连续失败")}</span>
+                    <span>{t("Falhas consecutivas")}</span>
                     <p>{!detailNode.has_outbound ? EMPTY : detailNode.failure_count}</p>
                   </div>
                   <div>
-                    <span>{t("优先级")}</span>
+                    <span>{t("Prioridade")}</span>
                     <RoutingNumberInput
                       value={detailNode.priority}
                       min={0}
                       max={65535}
-                      title={t("优先级（越小越优先，0-65535）")}
+                      title={t("Prioridade (menor = preferida, 0-65535)")}
                       onSave={(priority) => routingMutation.mutate({ hash: detailNode.node_hash, patch: { priority } })}
                     />
                   </div>
                   <div>
-                    <span>{t("权重")}</span>
+                    <span>{t("Peso")}</span>
                     <RoutingNumberInput
                       value={detailNode.weight}
                       min={1}
                       max={1000}
-                      title={t("权重（同优先级内按比例分配，1-1000）")}
+                      title={t("Peso (proporção dentro da mesma prioridade, 1-1000)")}
                       onSave={(weight) => routingMutation.mutate({ hash: detailNode.node_hash, patch: { weight } })}
                     />
                   </div>
                   <div>
-                    <span>{t("状态")}</span>
+                    <span>{t("Status")}</span>
                     <div>
                       {(() => {
                         const status = getNodeDisplayStatus(detailNode);
                         return (
                           <div style={{ display: "flex", alignItems: "baseline", gap: "4px", flexWrap: "wrap" }}>
                             {status === "error" ? (
-                              <Badge variant="danger">{t("错误")}</Badge>
+                              <Badge variant="danger">{t("Erro")}</Badge>
                             ) : status === "disabled" ? (
-                              <Badge variant="neutral">{t("禁用")}</Badge>
+                              <Badge variant="neutral">{t("Desativado")}</Badge>
                             ) : status === "pending_test" ? (
-                              <Badge variant="muted">{t("待测")}</Badge>
+                              <Badge variant="muted">{t("Aguardando teste")}</Badge>
                             ) : status === "circuit_open" ? (
-                              <Badge variant="warning">{t("熔断")}</Badge>
+                              <Badge variant="warning">{t("Circuito aberto")}</Badge>
                             ) : (
-                              <Badge variant="success">{t("健康")}</Badge>
+                              <Badge variant="success">{t("Saudável")}</Badge>
                             )}
                             {(status === "circuit_open" || status === "pending_test") && detailNode.circuit_open_since ? (
                               <span
@@ -1252,13 +1252,13 @@ export function NodesPage() {
                     </div>
                   </div>
                   <div>
-                    <span>{t("出口 / 区域")}</span>
+                    <span>{t("Saída / Região")}</span>
                     <p>
                       {detailNode.egress_ip || "—"} / {regionToFlag(detailNode.region)}
                     </p>
                   </div>
                   <div>
-                    <span>{t("参考延迟")}</span>
+                    <span>{t("Latência de referência")}</span>
                     {(() => {
                       const latencyMs = displayableReferenceLatencyMs(detailNode);
                       if (latencyMs === null) {
@@ -1268,22 +1268,22 @@ export function NodesPage() {
                     })()}
                   </div>
                   <div>
-                    <span>{t("上次探测")}</span>
+                    <span>{t("Última sondagem")}</span>
                     <p>{formatDateTime(detailNode.last_latency_probe_attempt || "")}</p>
                   </div>
                 </div>
 
                 {detailNode.last_error ? (
-                  <div className="callout callout-error">{t("最近错误：{{message}}", { message: detailNode.last_error })}</div>
+                  <div className="callout callout-error">{t("Erro recente: {{message}}", { message: detailNode.last_error })}</div>
                 ) : null}
               </section>
 
               <section className="platform-drawer-section">
                 <div className="platform-drawer-section-head">
-                  <h4>{t("节点别名")}</h4>
+                  <h4>{t("Apelido da saída")}</h4>
                 </div>
                 {!detailNode.tags.length ? (
-                  <p className="muted">{t("无节点名信息")}</p>
+                  <p className="muted">{t("Sem informação de nome da saída")}</p>
                 ) : (
                   <div className="tag-list">
                     {detailNode.tags.map((tag) => (
@@ -1299,46 +1299,46 @@ export function NodesPage() {
 
               <section className="platform-drawer-section platform-ops-section">
                 <div className="platform-drawer-section-head">
-                  <h4>{t("运维操作")}</h4>
+                  <h4>{t("Operações")}</h4>
                 </div>
                 <div className="platform-ops-list">
                   <div className="platform-op-item">
                     <div className="platform-op-copy">
-                      <h5>{t("出口探测")}</h5>
-                      <p className="platform-op-hint">{t("检查节点当前出口 IP。")}</p>
+                      <h5>{t("Sondagem de saída")}</h5>
+                      <p className="platform-op-hint">{t("Verificar o IP de saída atual da saída.")}</p>
                     </div>
                     <Button
                       variant="secondary"
                       onClick={() => void runProbeEgress(detailNode.node_hash)}
                       disabled={isProbePending(detailNode.node_hash, "egress")}
                     >
-                      {isProbePending(detailNode.node_hash, "egress") ? t("探测中...") : t("触发出口探测")}
+                      {isProbePending(detailNode.node_hash, "egress") ? t("Sondando...") : t("Disparar sondagem de saída")}
                     </Button>
                   </div>
                   <div className="platform-op-item">
                     <div className="platform-op-copy">
-                      <h5>{t("重连")}</h5>
-                      <p className="platform-op-hint">{t("断开并重建节点出站（VPN 隧道），然后检查出口 IP。")}</p>
+                      <h5>{t("Reconectar")}</h5>
+                      <p className="platform-op-hint">{t("Derruba e recria o outbound da saída (túnel VPN) e depois verifica o IP de saída.")}</p>
                     </div>
                     <Button
                       variant="secondary"
                       onClick={() => reconnectMutation.mutate(detailNode.node_hash)}
                       disabled={reconnectMutation.isPending}
                     >
-                      {reconnectMutation.isPending ? t("重连中...") : t("重连")}
+                      {reconnectMutation.isPending ? t("Reconectando...") : t("Reconectar")}
                     </Button>
                   </div>
                   <div className="platform-op-item">
                     <div className="platform-op-copy">
-                      <h5>{t("延迟探测")}</h5>
-                      <p className="platform-op-hint">{t("检测节点网络延迟。")}</p>
+                      <h5>{t("Sondagem de latência")}</h5>
+                      <p className="platform-op-hint">{t("Sondar a latência de rede das saídas.")}</p>
                     </div>
                     <Button
                       variant="secondary"
                       onClick={() => void runProbeLatency(detailNode.node_hash)}
                       disabled={isProbePending(detailNode.node_hash, "latency")}
                     >
-                      {isProbePending(detailNode.node_hash, "latency") ? t("探测中...") : t("触发延迟探测")}
+                      {isProbePending(detailNode.node_hash, "latency") ? t("Sondando...") : t("Disparar sondagem de latência")}
                     </Button>
                   </div>
                 </div>
