@@ -133,3 +133,67 @@ func (r *StateRepo) IncUsoDiario(dia, nodeHash, chave string) error {
 		ON CONFLICT(dia, node_hash, chave) DO UPDATE SET n = n + 1`, dia, nodeHash, chave)
 	return err
 }
+
+// Reserva is a persisted reservation (chave, conta); times are unix ns.
+type Reserva struct {
+	Chave, Conta, NodeHash, SaidaTag, IP string
+	CriadaEmNs, ExpiraEmNs               int64
+}
+
+// ListReservas returns every stored reservation (caller filters expired ones).
+func (r *StateRepo) ListReservas() ([]Reserva, error) {
+	rows, err := r.db.Query("SELECT chave, conta, node_hash, saida_tag, ip, criada_em, expira_em FROM reservas")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Reserva
+	for rows.Next() {
+		var x Reserva
+		if err := rows.Scan(&x.Chave, &x.Conta, &x.NodeHash, &x.SaidaTag, &x.IP, &x.CriadaEmNs, &x.ExpiraEmNs); err != nil {
+			return nil, err
+		}
+		out = append(out, x)
+	}
+	return out, rows.Err()
+}
+
+// UpsertReservas stores rs in one transaction.
+func (r *StateRepo) UpsertReservas(rs []Reserva) error {
+	if len(rs) == 0 {
+		return nil
+	}
+	tx, err := r.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	for _, x := range rs {
+		if _, err := tx.Exec(`INSERT INTO reservas (chave, conta, node_hash, saida_tag, ip, criada_em, expira_em)
+			VALUES (?, ?, ?, ?, ?, ?, ?)
+			ON CONFLICT(chave, conta) DO UPDATE SET node_hash = excluded.node_hash, saida_tag = excluded.saida_tag,
+			ip = excluded.ip, criada_em = excluded.criada_em, expira_em = excluded.expira_em`,
+			x.Chave, x.Conta, x.NodeHash, x.SaidaTag, x.IP, x.CriadaEmNs, x.ExpiraEmNs); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+// DeleteReservas removes the given (chave, conta) pairs in one transaction.
+func (r *StateRepo) DeleteReservas(ks [][2]string) error {
+	if len(ks) == 0 {
+		return nil
+	}
+	tx, err := r.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	for _, k := range ks {
+		if _, err := tx.Exec("DELETE FROM reservas WHERE chave = ? AND conta = ?", k[0], k[1]); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}

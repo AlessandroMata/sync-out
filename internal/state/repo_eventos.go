@@ -57,6 +57,7 @@ func (r *StateRepo) MigrarNodeHash(old, novo string) error {
 		"UPDATE OR REPLACE bloqueios SET node_hash = ? WHERE node_hash = ? AND liberado_em_ns = 0",
 		"UPDATE OR REPLACE uso_diario SET node_hash = ? WHERE node_hash = ?",
 		"UPDATE OR REPLACE node_routing SET node_hash = ? WHERE node_hash = ?",
+		"UPDATE OR REPLACE reservas SET node_hash = ? WHERE node_hash = ?",
 	} {
 		if _, err := tx.Exec(q, novo, old); err != nil {
 			return err

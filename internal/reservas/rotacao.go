@@ -219,6 +219,7 @@ func (m *Manager) migrar(old, novo, ip string) {
 	for _, r := range m.res {
 		if r.node == old {
 			r.node = novo
+			m.suja[rkey{r.chave, r.conta}] = true
 			if ip != "" {
 				r.ip = ip
 			}
