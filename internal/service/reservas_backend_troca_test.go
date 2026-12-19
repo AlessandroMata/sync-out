@@ -149,3 +149,39 @@ func TestTrocarIP_SemServidorLivreNaoMexeNoNode(t *testing.T) {
 		t.Fatalf("pool = %s", f.servers())
 	}
 }
+
+// addOutroNode adds a second routable node of the subscription egressing via ip.
+func (f *trocaFake) addOutroNode(t *testing.T, tag, server, ip string) {
+	t.Helper()
+	raw := []byte(`{"type":"wireguard","tag":"` + tag + `","server":"` + server + `","server_port":51820,"local_address":["10.5.0.3/32"],"private_key":"K","peer_public_key":"X","mtu":1380}`)
+	addRoutableNodeForSubscription(t, f.cp.Pool, f.sub, raw, ip)
+}
+
+func TestTrocarIP_RejeitaServidorComIPDeOutraSaida(t *testing.T) {
+	f := newTrocaFake(t, nil)
+	f.addOutroNode(t, "br131", "8.8.8.8", "198.51.100.1") // 5.5.5.1 sairia por este mesmo IP
+	r, err := f.be.TrocarIP(f.h.Hex())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.ServidorNovo != "5.5.5.2" || r.IPNovo != "198.51.100.2" {
+		t.Fatalf("troca %+v", r)
+	}
+	if got := f.servers(); strings.Contains(got, "5.5.5.1") || !strings.Contains(got, "8.8.8.8") {
+		t.Fatalf("pool = %s", got)
+	}
+}
+
+func TestTrocarIP_TodosServidoresComIPRepetidoReverte(t *testing.T) {
+	f := newTrocaFake(t, nil)
+	for i, s := range []string{"8.8.8.1", "8.8.8.2", "8.8.8.3"} {
+		f.addOutroNode(t, fmt.Sprintf("dup%d", i), s, "198.51.100."+fmt.Sprint(i+1))
+	}
+	_, err := f.be.TrocarIP(f.h.Hex())
+	if err == nil || !strings.Contains(err.Error(), "revertido") || !strings.Contains(err.Error(), "já usado") {
+		t.Fatalf("err = %v", err)
+	}
+	if got := f.servers(); strings.Contains(got, "5.5.5.") || !strings.Contains(got, "9.9.9.9") {
+		t.Fatalf("pool = %s", got)
+	}
+}

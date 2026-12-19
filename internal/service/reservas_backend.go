@@ -178,6 +178,19 @@ func (b *ReservasBackend) probeRetry(h node.Hash, servidor string) (netip.Addr, 
 	return netip.Addr{}, lastErr
 }
 
+// egressDeOutro reports whether ip is the egress of a pool node other than self.
+func (b *ReservasBackend) egressDeOutro(self node.Hash, ip netip.Addr) (string, bool) {
+	var tag string
+	b.cp.Pool.Range(func(h node.Hash, e *node.NodeEntry) bool {
+		if h != self && e.GetEgressIP() == ip {
+			tag = b.cp.Pool.ResolveNodeDisplayTag(h)
+			return false
+		}
+		return true
+	})
+	return tag, tag != ""
+}
+
 // snapshotLeases copies every lease (all platforms) pointing at h.
 func (b *ReservasBackend) snapshotLeases(h node.Hash) []model.Lease {
 	var out []model.Lease
@@ -279,6 +292,11 @@ func (b *ReservasBackend) TrocarIP(hashHex string) (reservas.Troca, error) {
 		cur = newH
 		newIP, perr := b.probeRetry(newH, pick.Station)
 		if perr == nil {
+			if outro, dup := b.egressDeOutro(newH, newIP); dup {
+				lastErr = fmt.Errorf("servidor %s sai pelo IP %s, já usado pela saída %s", pick.Station, newIP, outro)
+				log.Printf("reservas: trocar-ip %s %v", h.Hex(), lastErr)
+				continue
+			}
 			b.migrarLeases(h, newH, newIP)
 			return reservas.Troca{
 				HashAntigo: h.Hex(), HashNovo: newH.Hex(), IPAntigo: oldIP.String(), IPNovo: newIP.String(),
