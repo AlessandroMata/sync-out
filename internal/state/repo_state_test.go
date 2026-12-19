@@ -930,7 +930,7 @@ func TestNordPrivateKey_NotPersistedAndMigrationClears(t *testing.T) {
 	if err := repo.UpsertSubscription(sub); err != nil { // upsert must not touch the column
 		t.Fatal(err)
 	}
-	for _, name := range []string{"000026_node_ips_vistos.down.sql", "000025_node_falhas.down.sql", "000024_central_tribunais.down.sql", "000023_provedor.down.sql", "000022_reservas.down.sql", "000021_pools_numero.down.sql"} { // não re-executáveis: desfaz antes de rebobinar
+	for _, name := range []string{"000027_tailscale_chaves.down.sql", "000026_node_ips_vistos.down.sql", "000025_node_falhas.down.sql", "000024_central_tribunais.down.sql", "000023_provedor.down.sql", "000022_reservas.down.sql", "000021_pools_numero.down.sql"} { // não re-executáveis: desfaz antes de rebobinar
 		down, err := migrationsFS.ReadFile("migrations/state/" + name)
 		if err != nil {
 			t.Fatal(err)

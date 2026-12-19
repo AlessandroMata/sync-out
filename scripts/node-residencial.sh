@@ -1,18 +1,42 @@
 #!/usr/bin/env bash
-# Prepara uma casa como saída residencial do sync-out (Debian/Ubuntu).
-# Uso: sudo ./casa-residencial.sh <AUTHKEY> [LOGIN_SERVER]
+# Prepara um node como saída residencial do sync-out (Debian/Ubuntu).
+# Uso: sudo ./node-residencial.sh <CHAVE> [HS_HOST]     (NOME opcional por variável de ambiente)
+#      sudo ./node-residencial.sh desinstalar
+# Também lê /etc/sync-out-node/env (NOME, CHAVE, HS_HOST) quando existe.
 # Idempotente: pode rodar de novo sem efeitos colaterais.
 set -euo pipefail
 
-AUTHKEY="${1:-}"
-HS_HOST="${2:-hs.originworks.com.br}"   # Headscale publicado no túnel Cloudflare (TCP)
+[ -f /etc/sync-out-node/env ] && . /etc/sync-out-node/env
+ACAO=instalar
+if [ "${1:-}" = desinstalar ]; then ACAO=desinstalar; shift; fi
+AUTHKEY="${1:-${CHAVE:-}}"
+NOME="${NOME:-$(hostname)}"
+HS_HOST="${2:-${HS_HOST:-hs.originworks.com.br}}"   # Headscale publicado no túnel Cloudflare (TCP)
 LOGIN_SERVER="http://127.0.0.1:18080"     # cloudflared access tcp local -> túnel -> Headscale
-PORT=1080
+PORT="${PORTA_SOCKS:-1080}"
 CONF=/etc/sing-box/config.json
 
 [ "$(id -u)" -eq 0 ] || { echo "rode como root (sudo)" >&2; exit 1; }
-[ -n "$AUTHKEY" ] || { echo "uso: $0 <AUTHKEY> [HS_HOST]" >&2; exit 1; }
+mkdir -p /var/log
+exec > >(tee -a /var/log/sync-out-node.log) 2>&1
+echo "== sync-out-node $ACAO $(date)"
 
+if [ "$ACAO" = desinstalar ]; then
+  tailscale logout 2>/dev/null || true
+  for u in hs-tunel sing-box-residencial; do
+    systemctl disable --now "$u" 2>/dev/null || true
+    rm -f "/etc/systemd/system/$u.service"
+  done
+  rm -f "$CONF"
+  systemctl daemon-reload
+  echo "ok: node removido (tailscale, cloudflared e sing-box continuam instalados)"
+  exit 0
+fi
+
+[ -n "$AUTHKEY" ] || { echo "uso: $0 <CHAVE> [HS_HOST]" >&2; exit 1; }
+
+# espera o lock do apt (o instalador .deb ainda pode estar rodando)
+apt-get() { command apt-get -o DPkg::Lock::Timeout=600 "$@"; }
 apt-get update -qq
 apt-get install -y -qq curl ca-certificates gnupg
 
@@ -60,7 +84,7 @@ for _ in $(seq 1 15); do (exec 3<>/dev/tcp/127.0.0.1/18080) 2>/dev/null && break
 
 systemctl enable --now tailscaled
 if ! tailscale status --json 2>/dev/null | grep -q '"BackendState": *"Running"'; then
-  tailscale up --login-server="$LOGIN_SERVER" --authkey="$AUTHKEY" \
+  tailscale up --login-server="$LOGIN_SERVER" --authkey="$AUTHKEY" --hostname="$NOME" \
     --advertise-tags=tag:residencial --accept-dns=false
 fi
 
@@ -109,4 +133,4 @@ systemctl daemon-reload
 systemctl enable sing-box-residencial.service
 systemctl restart sing-box-residencial.service
 
-echo "ok: SOCKS5 em $TSIP:$PORT (máquina $(hostname))"
+echo "ok: SOCKS5 em $TSIP:$PORT (node $NOME)"

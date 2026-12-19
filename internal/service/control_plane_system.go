@@ -69,11 +69,14 @@ type ControlPlaneService struct {
 	// Reservas is the court reservation/block engine (sync contract); may be nil.
 	Reservas *reservas.Manager
 
-	configMu      sync.Mutex
-	configVersion int
-	endpointMu    sync.RWMutex
-	tailscaleMu   sync.Mutex
-	destMu        sync.Mutex
+	configMu       sync.Mutex
+	configVersion  int
+	endpointMu     sync.RWMutex
+	tailscaleMu    sync.Mutex
+	tsMu           sync.Mutex // guarda tsUser e tsInstaladores
+	tsUser         string
+	tsInstaladores map[string]tsInstalador
+	destMu         sync.Mutex
 }
 
 // ------------------------------------------------------------------

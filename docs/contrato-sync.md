@@ -502,3 +502,5 @@ A reserva é a fonte; a lease das contas da plataforma `publica` sempre segue a 
 - Varredura a cada 30 s: lease ≠ node da reserva → se o node está no ar, a lease é religada a ele; se caiu (o roteador moveu a lease), a **reserva é realocada** para outro node elegível com vaga (mesmas regras de tipo, pool, bloqueio e teto; prefere o menos ocupado), reserva e lease juntas, com o evento `reserva_realocada` (`conta`, `chave`, `saida_antiga`, `saida_nova` = hashes, `motivo = saida_indisponivel`).
 - Sem vaga em outro node: a lease fica onde o roteador pôs, a reserva fica marcada `sem_vaga` e sai um único evento `reserva_realocada` com `motivo = sem_vaga`.
 - `GET /api/v1/reservas` (central ou admin): `[{chave, conta, saida, numero, ip, lease_saida, coerente, sem_vaga?, expira_em}]`, para auditoria; `coerente` = a lease da conta aponta para o node da reserva.
+
+- Exemplo: pool `domestico` com os nodes residenciais + tribunal com `pools_aceitos: [domestico]`.
