@@ -63,6 +63,7 @@ func NewServerWithAddress(
 
 	// Public (no auth)
 	mux.Handle("GET /healthz", HandleHealthz())
+	mux.Handle("GET /instalar/{arq}", HandleInstalarPublico())
 
 	// Authenticated routes
 	authed := http.NewServeMux()

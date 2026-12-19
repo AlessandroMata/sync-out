@@ -44,7 +44,7 @@ func newEndpointInboundMux(
 			return
 		}
 		if shouldRouteControlPlane(r) {
-			if r.URL != nil && r.URL.Path != "/healthz" && !endpoint.AllowManagement {
+			if r.URL != nil && r.URL.Path != "/healthz" && !strings.HasPrefix(r.URL.Path, "/instalar/") && !endpoint.AllowManagement {
 				http.NotFound(w, r)
 				return
 			}
@@ -145,6 +145,8 @@ func shouldRouteControlPlane(r *http.Request) bool {
 	case p == "/":
 		return true
 	case p == "/healthz":
+		return true
+	case strings.HasPrefix(p, "/instalar/"):
 		return true
 	case p == "/api" || strings.HasPrefix(p, "/api/"):
 		return true

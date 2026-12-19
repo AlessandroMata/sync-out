@@ -23,7 +23,6 @@ import {
   renomearTailscaleMaquina,
   setTailscaleMachineEgress,
   type CriarChaveResp,
-  type SistemaOperacional,
   type TailscaleMachine,
 } from "./api";
 
@@ -36,15 +35,10 @@ const ABAS: { key: Aba; label: string }[] = [
   { key: "historico", label: "Histórico" },
 ];
 
-const SISTEMAS: { key: SistemaOperacional; label: string; como: string }[] = [
-  { key: "linux", label: "Linux", como: "No Terminal, na pasta do arquivo: sudo bash sync-out-node-NOME.sh" },
-  { key: "deb", label: "Linux (.deb)", como: "Dê dois cliques no arquivo (Central de Programas) ou rode: sudo apt install ./sync-out-node-NOME.deb" },
-  { key: "windows", label: "Windows", como: "Dê dois cliques no arquivo .bat e responda Sim quando o Windows pedir permissão de administrador." },
-  {
-    key: "macos",
-    label: "macOS",
-    como: "Dê dois cliques no arquivo .command (se o Mac bloquear, rode no Terminal: bash ~/Downloads/sync-out-node-NOME.command). Ele pede a senha do Mac.",
-  },
+const PASSOS: { so: string; como: string }[] = [
+  { so: "Linux", como: "Descompacte o zip, abra o Terminal na pasta e rode: sudo bash instalar.sh" },
+  { so: "macOS", como: "Descompacte o zip e dê dois cliques em instalar.command (se o Mac bloquear, rode no Terminal: bash instalar.command). Ele pede a senha do Mac." },
+  { so: "Windows", como: "Descompacte o zip e dê dois cliques em instalar.bat. Responda Sim quando o Windows pedir permissão de administrador." },
 ];
 
 const ESTADOS: Record<string, string> = {
@@ -403,37 +397,39 @@ function AprovarMaquina({ onDone, onError, onOk }: { onDone: () => void; onError
   );
 }
 
-// Só para o texto de ajuda; o nome final (único) vem do servidor.
-function slug(s: string) {
-  return s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "node";
-}
-
 function AdicionarNode({ onClose, onError }: { onClose: () => void; onError: (e: unknown) => void }) {
   const [nome, setNome] = useState("node");
   const [horas, setHoras] = useState(24);
-  const [so, setSo] = useState<SistemaOperacional>("linux");
-  const [feito, setFeito] = useState<{ id: string; nome: string; so: SistemaOperacional } | null>(null);
+  const [feito, setFeito] = useState<{ id: string; nome: string } | null>(null);
   const gerar = useMutation({
     mutationFn: async () => {
       const i = await criarTailscaleInstalador({ nome, validade_horas: horas });
-      await baixarTailscaleInstalador(i.id, so);
-      return { id: i.id, nome: i.nome, so };
+      await baixarTailscaleInstalador(i.id);
+      return { id: i.id, nome: i.nome };
     },
     onSuccess: setFeito,
     onError,
   });
-  const como = (s: SistemaOperacional, n: string) => (SISTEMAS.find((x) => x.key === s)?.como ?? "").replace("NOME", n);
+  const passos = (
+    <ul>
+      {PASSOS.map((p) => (
+        <li key={p.so}>
+          <strong>{p.so}:</strong> {p.como}
+        </li>
+      ))}
+    </ul>
+  );
   return (
     <Modal titulo="Adicionar node" onClose={onClose}>
       {feito ? (
         <>
           <p>
-            Instalador de <strong>{feito.nome}</strong> baixado. A chave está dentro do arquivo e só funciona uma vez.
+            Zip de <strong>{feito.nome}</strong> baixado. A chave de uso único está no arquivo .env dentro dele: não compartilhe o zip.
           </p>
-          <p>{como(feito.so, feito.nome)}</p>
-          <p>O andamento aparece na aba Máquinas: aguardando instalação, conectado, saída no ar.</p>
+          {passos}
+          <p>Para desinstalar, rode o mesmo instalador com o argumento desinstalar. O andamento aparece na aba Máquinas.</p>
           <div style={linha}>
-            <Button variant="secondary" onClick={() => baixarTailscaleInstalador(feito.id, feito.so).catch(onError)}>
+            <Button variant="secondary" onClick={() => baixarTailscaleInstalador(feito.id).catch(onError)}>
               <Download size={14} /> Baixar de novo
             </Button>
             <Button onClick={onClose}>Fechar</Button>
@@ -454,26 +450,12 @@ function AdicionarNode({ onClose, onError }: { onClose: () => void; onError: (e:
             <Input type="number" min={1} max={720} value={horas} onChange={(e) => setHoras(Number(e.target.value) || 24)} />
           </Campo>
           <div>
-            <span>Sistema do computador</span>
-            <div className="segmented-control platform-detail-tabs" role="tablist" aria-label="Sistema operacional">
-              {SISTEMAS.map((s) => (
-                <button
-                  key={s.key}
-                  type="button"
-                  role="tab"
-                  aria-selected={so === s.key}
-                  className="segmented-control-option platform-detail-tab"
-                  onClick={() => setSo(s.key)}
-                >
-                  <span>{s.label}</span>
-                </button>
-              ))}
-            </div>
-            <p>{como(so, slug(nome))}</p>
+            <span>Depois de baixar</span>
+            {passos}
           </div>
           <div>
             <Button type="submit" disabled={gerar.isPending}>
-              <Download size={14} /> Baixar instalador
+              <Download size={14} /> Baixar zip
             </Button>
           </div>
         </form>

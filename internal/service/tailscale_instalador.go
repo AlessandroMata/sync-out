@@ -1,11 +1,11 @@
 package service
 
 import (
-	"archive/tar"
+	"archive/zip"
 	"bytes"
-	"compress/gzip"
 	"context"
 	"fmt"
+	"os"
 	"sort"
 	"strings"
 	"time"
@@ -34,140 +34,52 @@ type InstaladorInfo struct {
 	Baixavel  bool   `json:"baixavel"`
 }
 
-// ---------------------------------------------------------------- escape e render
+// ---------------------------------------------------------------- escape e zip
+
+const tsURLPublica = "https://sync-out.originworks.com.br"
 
 func shq(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
 
-var psEsc = strings.NewReplacer("'", "''", "\u2018", "\u2018\u2018", "\u2019", "\u2019\u2019", "\u201a", "\u201a\u201a", "\u201b", "\u201b\u201b")
+// envVal tira quebras de linha: um valor nunca vira outra linha do .env.
+func envVal(s string) string { return strings.NewReplacer("\r", "", "\n", "").Replace(s) }
 
-func psq(s string) string { return "'" + psEsc.Replace(s) + "'" }
-
-func fill(tmpl string, q func(string) string, nome, chave, host string) string {
-	return strings.NewReplacer("@@NOME@@", q(nome), "@@CHAVE@@", q(chave), "@@HS_HOST@@", q(host)).Replace(tmpl)
+// renderEnv é a única coisa gerada por node (LF, mesmo formato nos 3 SOs).
+func renderEnv(nome, chave, host, url string) string {
+	return "SYNC_OUT_NODE_NOME=" + envVal(nome) + "\nSYNC_OUT_NODE_CHAVE=" + envVal(chave) +
+		"\nSYNC_OUT_HS_HOST=" + envVal(host) + "\nSYNC_OUT_SOCKS_PORTA=1080\nSYNC_OUT_URL=" + envVal(url) + "\n"
 }
 
-func crlf(s string) string {
-	return strings.ReplaceAll(strings.ReplaceAll(s, "\r\n", "\n"), "\n", "\r\n")
-}
-
-func renderLinux(nome, chave, host string) string {
-	corpo := scripts.NodeResidencialSh
-	if i := strings.Index(corpo, "\n"); i >= 0 && strings.HasPrefix(corpo, "#!") {
-		corpo = corpo[i+1:]
+// buildZip monta o zip do node em memória: .env + 4 scripts fixos (iguais para todo node).
+func buildZip(nome, chave, host, url string) ([]byte, error) {
+	arqs := []struct {
+		nome string
+		mode os.FileMode
+		data string
+	}{
+		{".env", 0o600, renderEnv(nome, chave, host, url)},
+		{"instalar.sh", 0o755, scripts.Publicos["linux.sh"]},
+		{"instalar.command", 0o755, scripts.Publicos["macos.sh"]},
+		{"instalar.bat", 0o644, scripts.Publicos["windows.bat"]},
+		{"instalar.ps1", 0o644, scripts.Publicos["windows.ps1"]},
 	}
-	return strings.Replace(fill(scripts.LinuxTmpl, shq, nome, chave, host), "@@CORPO@@", corpo, 1)
-}
-
-func renderWindows(nome, chave, host string) string {
-	return crlf(fill(scripts.WindowsTmpl, psq, nome, chave, host))
-}
-
-func renderMacos(nome, chave, host string) string {
-	return fill(scripts.MacosTmpl, shq, nome, chave, host)
-}
-
-// ---------------------------------------------------------------- .deb em Go puro
-
-func tarGz(files []debFile) ([]byte, error) {
 	var buf bytes.Buffer
-	zw := gzip.NewWriter(&buf)
-	tw := tar.NewWriter(zw)
+	zw := zip.NewWriter(&buf)
 	now := time.Now()
-	for _, f := range files {
-		h := &tar.Header{Name: f.Name, Mode: f.Mode, ModTime: now, Uname: "root", Gname: "root", Format: tar.FormatGNU}
-		if strings.HasSuffix(f.Name, "/") {
-			h.Typeflag = tar.TypeDir
-		} else {
-			h.Typeflag, h.Size = tar.TypeReg, int64(len(f.Data))
-		}
-		if err := tw.WriteHeader(h); err != nil {
+	for _, f := range arqs {
+		h := &zip.FileHeader{Name: f.nome, Method: zip.Deflate, Modified: now}
+		h.SetMode(f.mode)
+		w, err := zw.CreateHeader(h)
+		if err != nil {
 			return nil, err
 		}
-		if _, err := tw.Write([]byte(f.Data)); err != nil {
+		if _, err := w.Write([]byte(f.data)); err != nil {
 			return nil, err
 		}
-	}
-	if err := tw.Close(); err != nil {
-		return nil, err
 	}
 	if err := zw.Close(); err != nil {
 		return nil, err
 	}
 	return buf.Bytes(), nil
-}
-
-type debFile struct {
-	Name string
-	Mode int64
-	Data string
-}
-
-func arMember(buf *bytes.Buffer, name string, data []byte) {
-	fmt.Fprintf(buf, "%-16s%-12d%-6d%-6d%-8s%-10d`\n", name, time.Now().Unix(), 0, 0, "100644", len(data))
-	buf.Write(data)
-	if len(data)%2 == 1 {
-		buf.WriteByte('\n')
-	}
-}
-
-const debPostinst = `#!/bin/sh
-set -e
-case "$1" in
-configure)
-  chmod 600 /etc/sync-out-node/env
-  # em segundo plano: o apt/dpkg ainda segura o lock e o instalador gráfico não pode travar
-  systemd-run --unit=sync-out-node-instalar --description="Instalacao do node sync-out" \
-    /bin/sh -c '/opt/sync-out-node/node-residencial.sh >> /var/log/sync-out-node.log 2>&1' \
-    || (nohup /opt/sync-out-node/node-residencial.sh >> /var/log/sync-out-node.log 2>&1 &)
-  ;;
-esac
-exit 0
-`
-
-const debPrerm = `#!/bin/sh
-set -e
-case "$1" in
-remove|purge)
-  /opt/sync-out-node/node-residencial.sh desinstalar >> /var/log/sync-out-node.log 2>&1 || true
-  ;;
-esac
-exit 0
-`
-
-const debPostrm = `#!/bin/sh
-set -e
-if [ "$1" = purge ]; then
-  rm -rf /etc/sync-out-node /opt/sync-out-node
-fi
-exit 0
-`
-
-func buildDeb(nome, chave, host string) ([]byte, error) {
-	control := "Package: sync-out-node\nVersion: 1.0\nArchitecture: all\nMaintainer: sync-out <noreply@sync-out.local>\n" +
-		"Depends: curl, ca-certificates\nSection: net\nPriority: optional\n" +
-		"Description: Node residencial do sync-out (" + nome + ")\n Instala tailscale, cloudflared e sing-box e liga esta maquina como saida residencial.\n"
-	ctl, err := tarGz([]debFile{
-		{"./", 0o755, ""}, {"./control", 0o644, control},
-		{"./postinst", 0o755, debPostinst}, {"./prerm", 0o755, debPrerm}, {"./postrm", 0o755, debPostrm},
-	})
-	if err != nil {
-		return nil, err
-	}
-	env := "NOME=" + shq(nome) + "\nCHAVE=" + shq(chave) + "\nHS_HOST=" + shq(host) + "\nPORTA_SOCKS=1080\n"
-	dat, err := tarGz([]debFile{
-		{"./", 0o755, ""}, {"./opt/", 0o755, ""}, {"./opt/sync-out-node/", 0o755, ""},
-		{"./opt/sync-out-node/node-residencial.sh", 0o755, scripts.NodeResidencialSh},
-		{"./etc/", 0o755, ""}, {"./etc/sync-out-node/", 0o755, ""}, {"./etc/sync-out-node/env", 0o600, env},
-	})
-	if err != nil {
-		return nil, err
-	}
-	var out bytes.Buffer
-	out.WriteString("!<arch>\n")
-	arMember(&out, "debian-binary", []byte("2.0\n"))
-	arMember(&out, "control.tar.gz", ctl)
-	arMember(&out, "data.tar.gz", dat)
-	return out.Bytes(), nil
 }
 
 // ---------------------------------------------------------------- nome
@@ -299,9 +211,9 @@ func (s *ControlPlaneService) ListarInstaladoresTailscale(ctx context.Context) (
 	return out, nil
 }
 
-// BaixarInstaladorTailscale devolve o arquivo (linux|windows|macos|deb) enquanto a chave
-// não foi usada nem expirou. O arquivo é gerado na hora e nunca fica salvo.
-func (s *ControlPlaneService) BaixarInstaladorTailscale(ctx context.Context, id, formato string) (nomeArq, contentType string, data []byte, err error) {
+// BaixarInstaladorTailscale devolve o zip do node enquanto a chave não foi usada nem expirou.
+// O zip é gerado na hora e nunca fica salvo.
+func (s *ControlPlaneService) BaixarInstaladorTailscale(ctx context.Context, id string) (nomeArq, contentType string, data []byte, err error) {
 	s.tsMu.Lock()
 	ins, ok := s.tsInstaladores[id]
 	s.tsMu.Unlock()
@@ -324,20 +236,9 @@ func (s *ControlPlaneService) BaixarInstaladorTailscale(ctx context.Context, id,
 		s.tsMu.Unlock()
 		return "", "", nil, notFound("link inválido ou expirado")
 	}
-	base := "sync-out-node-" + ins.Nome
-	switch formato {
-	case "", "linux":
-		return base + ".sh", "text/x-shellscript; charset=utf-8", []byte(renderLinux(ins.Nome, ins.Chave, tsHSHost)), nil
-	case "windows":
-		return base + ".bat", "application/x-bat; charset=utf-8", []byte(renderWindows(ins.Nome, ins.Chave, tsHSHost)), nil
-	case "macos":
-		return base + ".command", "text/x-shellscript; charset=utf-8", []byte(renderMacos(ins.Nome, ins.Chave, tsHSHost)), nil
-	case "deb":
-		b, err := buildDeb(ins.Nome, ins.Chave, tsHSHost)
-		if err != nil {
-			return "", "", nil, internal("gerar .deb", err)
-		}
-		return base + ".deb", "application/vnd.debian.binary-package", b, nil
+	b, err := buildZip(ins.Nome, ins.Chave, tsHSHost, tsURLPublica)
+	if err != nil {
+		return "", "", nil, internal("gerar zip", err)
 	}
-	return "", "", nil, invalidArg("so deve ser linux, windows, macos ou deb")
+	return "sync-out-node-" + ins.Nome + ".zip", "application/zip", b, nil
 }

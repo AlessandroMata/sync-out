@@ -40,16 +40,23 @@ Aprovação manual: `POST /aprovar` `{chave_maquina, descricao}` aceita a URL
 (`POST /api/v1/auth/register` do Headscale 0.29) e aplica `tag:residencial`. A 0.29 **não lista
 máquinas pendentes** (ficam só em memória no Headscale), então a aprovação é sempre por código colado.
 
-Instalador "Adicionar node" (arquivo único com chave e nome embutidos, sem arquivo de config):
+Instalador "Adicionar node" (zip por node: só o `.env` é gerado por node; os 4 scripts são fixos e sem segredo):
 - `POST /instaladores` `{nome="node", validade_horas=24}` — nome vira slug `[a-z0-9-]`, único
   (`-2`, `-3`...); gera chave de uso único (tag residencial) e devolve `{id, nome, ...}`.
 - `GET /instaladores` — progresso: `aguardando_instalacao` → `conectado` → `saida_no_ar` (com IP).
-- `GET /instaladores/{id}?so=linux|windows|macos` (ou `/instaladores/{id}.deb`) — baixa
-  `sync-out-node-<nome>.sh | .bat | .command | .deb`. Vale só enquanto a chave não foi usada nem
-  expirou; o arquivo é gerado na hora e a chave inteira fica só em memória (reiniciar o sync-out
-  invalida os links pendentes). Desinstalar: rodar o mesmo arquivo com o argumento `desinstalar`
-  (no `.bat`, rodar de novo e escolher D).
+- `GET /instaladores/{id}` — baixa `sync-out-node-<nome>.zip` com `.env`, `instalar.sh`,
+  `instalar.command`, `instalar.bat` e `instalar.ps1`. Vale só enquanto a chave não foi usada nem
+  expirou; o zip é gerado na hora em memória e a chave fica só em memória (reiniciar o sync-out
+  invalida os links pendentes).
+- `GET /instalar/{linux.sh|macos.sh|windows.ps1|windows.bat}` — **público, sem auth**, só GET: os
+  mesmos scripts fixos do zip. O script do zip baixa a versão mais nova daqui (`SYNC_OUT_URL`) e a
+  executa passando o `.env`; se o download falhar, segue com a própria lógica.
 - A máquina que entra com a chave do instalador vira saída residencial sozinha ao ficar online.
+
+`.env` (LF, igual nos 3 SOs): `SYNC_OUT_NODE_NOME`, `SYNC_OUT_NODE_CHAVE`, `SYNC_OUT_HS_HOST`,
+`SYNC_OUT_SOCKS_PORTA`, `SYNC_OUT_URL`. Após registrar, a cópia guardada no node
+(`/etc/sync-out-node/node.env`, `/usr/local/sync-out-node/node.env`, `%ProgramData%\sync-out-node\node.env`)
+fica **sem** a linha da chave (uso único).
 
 `GET /historico` — quem, quando, ação, máquina, motivo (tabela local `tailscale_historico`;
 descrições das chaves ficam em `tailscale_chaves`, migração 26).
@@ -60,15 +67,17 @@ fica online.
 
 ## Adicionar um node
 
-Pelo painel (Máquinas Tailscale → **Adicionar node**): escolha nome e sistema, baixe o arquivo e
-rode na máquina:
+Pelo painel (Máquinas Tailscale → **Adicionar node**): informe nome e validade, baixe o zip,
+descompacte e rode na máquina:
 
-| Sistema | Arquivo | Como rodar |
-|---|---|---|
-| Linux | `sync-out-node-<nome>.sh` | `sudo bash sync-out-node-<nome>.sh` |
-| Linux (.deb) | `sync-out-node-<nome>.deb` | dois cliques ou `sudo apt install ./arquivo.deb` |
-| Windows | `sync-out-node-<nome>.bat` | duplo clique, responder "Sim" |
-| macOS | `sync-out-node-<nome>.command` | duplo clique (pede a senha; precisa do Homebrew para o Tailscale) |
+| Sistema | Como rodar |
+|---|---|
+| Linux | `sudo bash instalar.sh` na pasta do zip |
+| macOS | duplo clique em `instalar.command` (pede a senha; precisa do Homebrew para o Tailscale) |
+| Windows | duplo clique em `instalar.bat`, responder "Sim" (ele eleva e roda `instalar.ps1`) |
+
+Desinstalar: o mesmo script com o argumento `desinstalar`. Cada script lê o `.env` da própria pasta
+(ou o caminho passado como argumento; sem `.env` na pasta procura em Downloads).
 
 Todos instalam tailscale, cloudflared e sing-box pelos canais oficiais, criam o serviço `hs-tunel`
 (`cloudflared access tcp`), entram com `tailscale up --hostname=<nome>`, sobem o SOCKS5 em

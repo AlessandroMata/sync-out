@@ -3,9 +3,9 @@ package api
 import (
 	"net/http"
 	"strconv"
-	"strings"
 
 	"github.com/Resinat/Resin/internal/service"
+	"github.com/Resinat/Resin/scripts"
 )
 
 // HandleListTailscaleMachines returns GET /api/v1/tailscale/maquinas.
@@ -178,15 +178,11 @@ func HandleListTailscaleInstaladores(cp *service.ControlPlaneService) http.Handl
 	}
 }
 
-// HandleDownloadTailscaleInstalador returns GET /api/v1/tailscale/instaladores/{id}?so=linux|windows|macos
-// (ou {id}.deb). O link vale só enquanto a chave não foi usada nem expirou.
+// HandleDownloadTailscaleInstalador returns GET /api/v1/tailscale/instaladores/{id}: o zip do node.
+// O link vale só enquanto a chave não foi usada nem expirou.
 func HandleDownloadTailscaleInstalador(cp *service.ControlPlaneService) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		id, so := r.PathValue("id"), r.URL.Query().Get("so")
-		if strings.HasSuffix(id, ".deb") {
-			id, so = strings.TrimSuffix(id, ".deb"), "deb"
-		}
-		nome, ct, data, err := cp.BaixarInstaladorTailscale(r.Context(), id, so)
+		nome, ct, data, err := cp.BaixarInstaladorTailscale(r.Context(), r.PathValue("id"))
 		if err != nil {
 			writeServiceError(w, err)
 			return
@@ -196,5 +192,20 @@ func HandleDownloadTailscaleInstalador(cp *service.ControlPlaneService) http.Han
 		w.Header().Set("Cache-Control", "no-store")
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write(data)
+	}
+}
+
+// HandleInstalarPublico returns GET /instalar/{arq}: scripts fixos, sem segredo, sem auth.
+func HandleInstalarPublico() http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		corpo, ok := scripts.Publicos[r.PathValue("arq")]
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Cache-Control", "no-cache")
+		_, _ = w.Write([]byte(corpo))
 	}
 }

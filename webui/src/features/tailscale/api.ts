@@ -54,7 +54,6 @@ export type TailscaleInstalador = {
 
 export type TailscaleHistorico = { id: number; quem: string; quando: number; acao: string; maquina: string; motivo: string };
 
-export type SistemaOperacional = "linux" | "windows" | "macos" | "deb";
 
 const base = "/api/v1/tailscale";
 
@@ -102,15 +101,15 @@ export function criarTailscaleInstalador(v: { nome: string; validade_horas: numb
 }
 
 // O download exige o token de login, então baixa por fetch e salva como arquivo.
-export async function baixarTailscaleInstalador(id: string, so: SistemaOperacional): Promise<void> {
-  const url = `${base}/instaladores/${encodeURIComponent(id)}${so === "deb" ? ".deb" : `?so=${so}`}`;
+export async function baixarTailscaleInstalador(id: string): Promise<void> {
+  const url = `${base}/instaladores/${encodeURIComponent(id)}`;
   const resp = await fetch((import.meta.env.VITE_API_BASE_URL?.trim() ?? "") + url, {
     headers: { Authorization: `Bearer ${getStoredAuthToken()}` },
   });
   if (!resp.ok) {
     throw new Error(resp.status === 404 ? "Link inválido ou expirado: gere outro instalador." : `Erro ao baixar (${resp.status})`);
   }
-  const nome = /filename="([^"]+)"/.exec(resp.headers.get("content-disposition") ?? "")?.[1] ?? "instalador";
+  const nome = /filename="([^"]+)"/.exec(resp.headers.get("content-disposition") ?? "")?.[1] ?? "sync-out-node.zip";
   const href = URL.createObjectURL(await resp.blob());
   const a = document.createElement("a");
   a.href = href;

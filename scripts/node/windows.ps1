@@ -1,27 +1,18 @@
-@echo off
-rem Instalador do node residencial sync-out para Windows (gerado pelo painel).
-rem Duplo clique para instalar. Para desinstalar: rode de novo e escolha D, ou use o argumento "desinstalar".
-net session >nul 2>&1
-if errorlevel 1 (
-  powershell -NoProfile -Command "Start-Process -FilePath '%~f0' -ArgumentList '%*' -Verb RunAs"
-  exit /b
-)
-set "PS1=%TEMP%\sync-out-node-%RANDOM%.ps1"
-powershell -NoProfile -Command "$t=[IO.File]::ReadAllText('%~f0',[Text.Encoding]::UTF8); $i=$t.IndexOf('#'+'PS_INICIO'); $c=($t.Substring($i) -split '\r?\n',2)[1]; [IO.File]::WriteAllText('%PS1%',$c,(New-Object Text.UTF8Encoding $true))"
-powershell -NoProfile -ExecutionPolicy Bypass -File "%PS1%" %*
-del "%PS1%" >nul 2>&1
-exit /b
-#PS_INICIO
-param([string]$Acao = '')
+# SYNC_OUT_INSTALADOR windows
+# Instalador do node residencial sync-out para Windows. Sem segredo: tudo vem do .env do node.
+# Normalmente chamado pelo instalar.bat (duplo clique). Uso direto, como administrador:
+#   powershell -ExecutionPolicy Bypass -File instalar.ps1 [caminho\do\.env]
+#   powershell -ExecutionPolicy Bypass -File instalar.ps1 desinstalar
+# Arquivo so com caracteres ASCII de proposito (PowerShell 5.1 le UTF-8 sem BOM como ANSI).
+param([string]$Acao = '', [string]$Pasta = '', [string]$ArqEnv = '')
 $ErrorActionPreference = 'Stop'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-$NOME = @@NOME@@
-$CHAVE = @@CHAVE@@
-$HS_HOST = @@HS_HOST@@
-$PORTA = 1080
+if ($Acao -ne '' -and $Acao -ne 'desinstalar') { $ArqEnv = $Acao; $Acao = '' }
+if (-not $Pasta) { $Pasta = if ($PSScriptRoot) { $PSScriptRoot } else { (Get-Location).Path } }
 $Dir = Join-Path $env:ProgramData 'sync-out-node'
 New-Item -ItemType Directory -Force -Path $Dir | Out-Null
 $Log = Join-Path $Dir 'instalador.log'
+$Guardado = Join-Path $Dir 'node.env'
 Start-Transcript -Path $Log -Append | Out-Null
 $TS = 'C:\Program Files\Tailscale\tailscale.exe'
 $Tarefas = @('sync-out-hs-tunel', 'sync-out-sing-box')
@@ -53,21 +44,72 @@ function Registrar-Tarefa($nome, $exe, $args) {
   Start-ScheduledTask -TaskName $nome
 }
 
-try {
-  $instalado = [bool](Get-ScheduledTask -TaskName $Tarefas[0] -ErrorAction SilentlyContinue)
-  if ($Acao -eq '' -and $instalado) {
-    $r = Read-Host 'Este node ja esta instalado. Digite R para reinstalar ou D para desinstalar'
-    if ($r -match '^[dD]') { $Acao = 'desinstalar' }
+function Ler-Env($arq) {
+  $e = @{ SYNC_OUT_NODE_NOME = ''; SYNC_OUT_NODE_CHAVE = ''; SYNC_OUT_HS_HOST = ''; SYNC_OUT_SOCKS_PORTA = '1080'; SYNC_OUT_URL = '' }
+  foreach ($l in (Get-Content -LiteralPath $arq)) {
+    if ($l -match '^\s*(SYNC_OUT_[A-Z_]+)=(.*)$' -and $e.ContainsKey($Matches[1])) { $e[$Matches[1]] = $Matches[2].Trim().Trim('"') }
   }
+  return $e
+}
 
+try {
   if ($Acao -eq 'desinstalar') {
     Remover-Tarefas
     if (Test-Path $TS) { & $TS logout 2>$null }
     Remove-Item -Recurse -Force (Join-Path $Dir 'sing-box') -ErrorAction SilentlyContinue
-    Remove-Item -Force (Join-Path $Dir 'sing-box.json'), (Join-Path $Dir 'rodar-sing-box.ps1') -ErrorAction SilentlyContinue
+    Remove-Item -Force (Join-Path $Dir 'sing-box.json'), (Join-Path $Dir 'rodar-sing-box.ps1'), $Guardado -ErrorAction SilentlyContinue
     Write-Host 'Pronto: node removido (Tailscale e cloudflared continuam instalados).'
     Start-Sleep -Seconds 8
     return
+  }
+
+  # --- acha o .env
+  if (-not $ArqEnv) {
+    $c = @()
+    $dl = Join-Path $env:USERPROFILE 'Downloads'
+    foreach ($d in @($Pasta, $dl)) {
+      $f = Join-Path $d '.env'
+      if (Test-Path -LiteralPath $f) { $c += (Resolve-Path -LiteralPath $f).Path }
+      $c += @(Get-ChildItem -Path $d -Filter 'sync-out-node-*.env' -File -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
+    }
+    $c = @($c | Sort-Object -Unique)
+    if ($c.Count -eq 1) { $ArqEnv = $c[0] }
+    elseif ($c.Count -gt 1) {
+      Write-Host 'Varios arquivos .env encontrados:'
+      for ($i = 0; $i -lt $c.Count; $i++) { Write-Host ("  {0}) {1}" -f ($i + 1), $c[$i]) }
+      $n = [int](Read-Host 'Escolha o numero')
+      if ($n -lt 1 -or $n -gt $c.Count) { throw 'Escolha invalida.' }
+      $ArqEnv = $c[$n - 1]
+    }
+    elseif (Test-Path $Guardado) { $ArqEnv = $Guardado }
+  }
+  if (-not $ArqEnv -or -not (Test-Path -LiteralPath $ArqEnv)) { throw 'Nao achei o .env do node (baixe o zip no painel e deixe o .env na mesma pasta).' }
+  $ArqEnv = (Resolve-Path -LiteralPath $ArqEnv).Path
+  Write-Host "Usando $ArqEnv"
+  $E = Ler-Env $ArqEnv
+  $NOME = $E.SYNC_OUT_NODE_NOME; $CHAVE = $E.SYNC_OUT_NODE_CHAVE; $PORTA = $E.SYNC_OUT_SOCKS_PORTA; $URL = $E.SYNC_OUT_URL
+  $HS_HOST = if ($E.SYNC_OUT_HS_HOST) { $E.SYNC_OUT_HS_HOST } else { 'hs.originworks.com.br' }
+  if ($NOME -notmatch '^[a-z0-9]([a-z0-9-]{0,40}[a-z0-9])?$') { throw 'SYNC_OUT_NODE_NOME invalido no .env' }
+  if ($CHAVE -notmatch '^[A-Za-z0-9_:.-]*$') { throw 'SYNC_OUT_NODE_CHAVE invalida no .env' }
+  if ($HS_HOST -notmatch '^[A-Za-z0-9.-]+$') { throw 'SYNC_OUT_HS_HOST invalido no .env' }
+  if ($PORTA -notmatch '^[0-9]{1,5}$') { throw 'SYNC_OUT_SOCKS_PORTA invalida no .env' }
+
+  # --- usa a versao mais nova do instalador, se o servidor responder (senao segue com esta)
+  if (-not $env:SYNC_OUT_ATUALIZADO -and $URL) {
+    try {
+      $t = Join-Path $env:TEMP ('sync-out-windows-' + [guid]::NewGuid().ToString('N') + '.ps1')
+      Invoke-WebRequest -UseBasicParsing -TimeoutSec 15 "$URL/instalar/windows.ps1" -OutFile $t
+      $txt = [IO.File]::ReadAllText($t)
+      $erros = $null
+      [void][Management.Automation.Language.Parser]::ParseFile($t, [ref]$null, [ref]$erros)
+      if ($txt -match '(?m)^# SYNC_OUT_INSTALADOR' -and $erros.Count -eq 0) {
+        Write-Host "Usando instalador atualizado de $URL"
+        $env:SYNC_OUT_ATUALIZADO = '1'
+        Stop-Transcript | Out-Null
+        & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $t -ArqEnv $ArqEnv -Pasta $Pasta
+        exit $LASTEXITCODE
+      }
+    } catch { Write-Host "Sem atualizacao ($($_.Exception.Message)); seguindo com este instalador." }
   }
 
   # 1) Tailscale
@@ -124,11 +166,15 @@ try {
     Start-Sleep -Seconds 1
   }
 
-  # 5) entra na rede com a chave
+  # 5) entra na rede com a chave (uso unico)
   $json = (& $TS status --json 2>$null) -join ''
   if ($json -notmatch '"BackendState"\s*:\s*"Running"') {
+    if (-not $CHAVE) { throw 'O .env esta sem SYNC_OUT_NODE_CHAVE (uso unico); gere outro zip no painel.' }
     & $TS up --login-server=http://127.0.0.1:18080 --authkey=$CHAVE --hostname=$NOME --advertise-tags=tag:residencial --accept-dns=false --unattended
   }
+  # copia do .env SEM a chave
+  $linhas = "SYNC_OUT_NODE_NOME=$NOME", "SYNC_OUT_HS_HOST=$HS_HOST", "SYNC_OUT_SOCKS_PORTA=$PORTA", "SYNC_OUT_URL=$URL"
+  [IO.File]::WriteAllText($Guardado, (($linhas -join "`r`n") + "`r`n"), (New-Object Text.UTF8Encoding $false))
   $ip = ''
   for ($i = 0; $i -lt 30 -and -not $ip; $i++) {
     $ip = ((& $TS ip -4 2>$null) | Select-Object -First 1)
@@ -162,5 +208,5 @@ catch {
   Start-Sleep -Seconds 30
 }
 finally {
-  Stop-Transcript | Out-Null
+  try { Stop-Transcript | Out-Null } catch {}
 }

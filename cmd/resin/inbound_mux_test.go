@@ -98,6 +98,7 @@ func TestInboundMux_RoutesAPIForControlPlanePaths(t *testing.T) {
 	cases := []string{
 		"/",
 		"/healthz",
+		"/instalar/linux.sh",
 		"/api",
 		"/api/v1/system/info",
 		"/ui",
@@ -266,6 +267,14 @@ func TestEndpointInboundMux_AppliesCapabilities(t *testing.T) {
 		mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/healthz", nil))
 		if rec.Header().Get("X-Route") != "api" {
 			t.Fatalf("health route = %q, want api", rec.Header().Get("X-Route"))
+		}
+	})
+
+	t.Run("instalar remains available", func(t *testing.T) {
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/instalar/linux.sh", nil))
+		if rec.Header().Get("X-Route") != "api" {
+			t.Fatalf("instalar route = %q, want api", rec.Header().Get("X-Route"))
 		}
 	})
 

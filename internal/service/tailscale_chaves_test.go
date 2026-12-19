@@ -1,10 +1,10 @@
 package service
 
 import (
-	"archive/tar"
+	"archive/zip"
 	"bytes"
-	"compress/gzip"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -21,6 +21,7 @@ import (
 	"github.com/Resinat/Resin/internal/config"
 	"github.com/Resinat/Resin/internal/state"
 	"github.com/Resinat/Resin/internal/topology"
+	"github.com/Resinat/Resin/scripts"
 )
 
 // fakeHS simula a API REST do Headscale 0.29 (ids uint64 como string).
@@ -255,16 +256,16 @@ func TestInstalador_NomeUnicoLinkEAutoSaida(t *testing.T) {
 	}
 
 	// link inválido: chave usada, chave expirada, link vencido
-	if _, _, _, err := cp.BaixarInstaladorTailscale(ctx, a.ID, "linux"); err == nil {
+	if _, _, _, err := cp.BaixarInstaladorTailscale(ctx, a.ID); err == nil {
 		t.Fatal("link de chave usada deveria ser inválido")
 	}
-	if _, _, _, err := cp.BaixarInstaladorTailscale(ctx, b.ID, "linux"); err != nil {
+	if _, _, _, err := cp.BaixarInstaladorTailscale(ctx, b.ID); err != nil {
 		t.Fatalf("link ativo deveria baixar: %v", err)
 	}
 	if err := cp.ExpirarChaveTailscale(ctx, b.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, _, err := cp.BaixarInstaladorTailscale(ctx, b.ID, "linux"); err == nil {
+	if _, _, _, err := cp.BaixarInstaladorTailscale(ctx, b.ID); err == nil {
 		t.Fatal("link de chave expirada deveria ser inválido")
 	}
 	cp.tsMu.Lock()
@@ -272,10 +273,10 @@ func TestInstalador_NomeUnicoLinkEAutoSaida(t *testing.T) {
 	ins.Expira = time.Now().Add(-time.Second)
 	cp.tsInstaladores[c.ID] = ins
 	cp.tsMu.Unlock()
-	if _, _, _, err := cp.BaixarInstaladorTailscale(ctx, c.ID, "deb"); err == nil {
+	if _, _, _, err := cp.BaixarInstaladorTailscale(ctx, c.ID); err == nil {
 		t.Fatal("link vencido deveria ser inválido")
 	}
-	if _, _, _, err := cp.BaixarInstaladorTailscale(ctx, "999", "linux"); err == nil {
+	if _, _, _, err := cp.BaixarInstaladorTailscale(ctx, "999"); err == nil {
 		t.Fatal("id desconhecido deveria ser inválido")
 	}
 }
@@ -293,162 +294,122 @@ func TestSlugNode(t *testing.T) {
 
 // ---------------------------------------------------------------- .deb
 
-func lerAr(t *testing.T, b []byte) map[string][]byte {
-	t.Helper()
-	if !bytes.HasPrefix(b, []byte("!<arch>\n")) {
-		t.Fatal("sem assinatura ar")
-	}
-	b = b[8:]
-	out := map[string][]byte{}
-	for len(b) > 0 {
-		if len(b) < 60 || string(b[58:60]) != "`\n" {
-			t.Fatalf("cabeçalho ar inválido")
-		}
-		var size int
-		_, _ = fmt.Sscanf(strings.TrimSpace(string(b[48:58])), "%d", &size)
-		name := strings.TrimSpace(string(b[:16]))
-		out[name] = b[60 : 60+size]
-		adv := 60 + size + size%2
-		if adv > len(b) {
-			adv = len(b)
-		}
-		b = b[adv:]
-	}
-	return out
-}
+// ---------------------------------------------------------------- zip por node
 
-func lerTarGz(t *testing.T, b []byte) (map[string]string, map[string]int64) {
+func lerZip(t *testing.T, b []byte) (map[string]string, map[string]os.FileMode) {
 	t.Helper()
-	zr, err := gzip.NewReader(bytes.NewReader(b))
+	zr, err := zip.NewReader(bytes.NewReader(b), int64(len(b)))
 	if err != nil {
 		t.Fatal(err)
 	}
-	tr := tar.NewReader(zr)
-	conteudo, modos := map[string]string{}, map[string]int64{}
-	for {
-		h, err := tr.Next()
-		if err == io.EOF {
-			return conteudo, modos
-		}
+	conteudo, modos := map[string]string{}, map[string]os.FileMode{}
+	for _, f := range zr.File {
+		rc, err := f.Open()
 		if err != nil {
 			t.Fatal(err)
 		}
-		d, _ := io.ReadAll(tr)
-		conteudo[h.Name], modos[h.Name] = string(d), h.Mode
+		d, _ := io.ReadAll(rc)
+		_ = rc.Close()
+		conteudo[f.Name], modos[f.Name] = string(d), f.Mode()
 	}
+	return conteudo, modos
 }
 
-func TestDeb_ArControlEData(t *testing.T) {
-	deb, err := buildDeb("sala-2", "hskey-auth-abc'; rm -rf /", "hs.exemplo.com")
-	if err != nil {
-		t.Fatal(err)
-	}
-	ar := lerAr(t, deb)
-	if string(ar["debian-binary"]) != "2.0\n" || len(ar) != 3 {
-		t.Fatalf("membros ar = %v", len(ar))
-	}
-	ctl, cmodos := lerTarGz(t, ar["control.tar.gz"])
-	for _, want := range []string{"Package: sync-out-node", "Depends: curl, ca-certificates", "Architecture: all", "Version:", "Maintainer:"} {
-		if !strings.Contains(ctl["./control"], want) {
-			t.Errorf("control sem %q:\n%s", want, ctl["./control"])
-		}
-	}
-	if !strings.Contains(ctl["./postinst"], "systemd-run") || !strings.Contains(ctl["./postinst"], "/var/log/sync-out-node.log") ||
-		!strings.Contains(ctl["./prerm"], "desinstalar") || cmodos["./postinst"] != 0o755 {
-		t.Error("scripts de manutenção incompletos")
-	}
-	dat, dmodos := lerTarGz(t, ar["data.tar.gz"])
-	if dmodos["./etc/sync-out-node/env"] != 0o600 || dmodos["./opt/sync-out-node/node-residencial.sh"] != 0o755 {
-		t.Errorf("permissões = %v", dmodos)
-	}
-	env := dat["./etc/sync-out-node/env"]
-	for _, want := range []string{"NOME='sala-2'", `CHAVE='hskey-auth-abc'\''; rm -rf /'`, "HS_HOST='hs.exemplo.com'"} {
-		if !strings.Contains(env, want) {
-			t.Errorf("env sem %q:\n%s", want, env)
-		}
-	}
-	if !strings.Contains(dat["./opt/sync-out-node/node-residencial.sh"], "desinstalar") {
-		t.Error("script ausente no data.tar")
-	}
-	if p, _ := exec.LookPath("bash"); p != "" {
-		d := t.TempDir()
-		_ = os.WriteFile(filepath.Join(d, "env"), []byte(env), 0o600)
-		out, err := exec.Command("bash", "-c", `. "$1"; printf '%s' "$CHAVE"`, "x", filepath.Join(d, "env")).CombinedOutput()
-		if err != nil || string(out) != "hskey-auth-abc'; rm -rf /" {
-			t.Errorf("env lido pelo shell = %q (%v)", out, err)
-		}
-	}
-}
-
-// ---------------------------------------------------------------- instaladores por SO
-
-func TestRender_EscapeSeguro(t *testing.T) {
-	nome, chave := "x'; touch /tmp/pwn; echo '$(id)`id`", "k'ey\"$HOME"
-	linux := renderLinux(nome, chave, "hs.exemplo.com")
-	mac := renderMacos(nome, chave, "hs.exemplo.com")
-	for so, s := range map[string]string{"linux": linux, "macos": mac} {
-		if !strings.Contains(s, "NOME="+shq(nome)) || !strings.Contains(s, "CHAVE="+shq(chave)) || strings.Contains(s, "@@") {
-			t.Errorf("%s: valores não embutidos/escapados", so)
-		}
-	}
-	if !strings.Contains(linux, "desinstalar") || !strings.Contains(linux, "tailscale up") || strings.Count(linux, "#!") != 1 {
-		t.Error("corpo do script linux incompleto")
-	}
-	win := renderWindows("a'b\u2019c", "k'1", "hs")
-	if !strings.Contains(win, "$NOME = 'a''b\u2019\u2019c'") || !strings.Contains(win, "$CHAVE = 'k''1'") || strings.Contains(win, "@@") {
-		t.Errorf("windows sem escape:\n%s", win[:600])
-	}
-	if strings.Contains(strings.ReplaceAll(win, "\r\n", ""), "\n") || !strings.HasPrefix(win, "@echo off\r\n") {
-		t.Error(".bat deve ser todo CRLF")
-	}
-	if !strings.Contains(win, "#PS_INICIO") || strings.Count(win, "'#'+'PS_INICIO'") != 1 {
-		t.Error("marcador do bloco PowerShell")
-	}
-
-	bash, _ := exec.LookPath("bash")
-	if bash == "" {
-		t.Skip("sem bash")
-	}
-	d := t.TempDir()
-	for nome, s := range map[string]string{"l.sh": linux, "m.command": mac, "dep.sh": renderLinux("n", "c", "h")} {
-		p := filepath.Join(d, nome)
-		_ = os.WriteFile(p, []byte(s), 0o700)
-		if out, err := exec.Command(bash, "-n", p).CombinedOutput(); err != nil {
-			t.Errorf("bash -n %s: %v\n%s", nome, err, out)
-		}
-	}
-	// o valor escapado volta idêntico quando o shell lê o cabeçalho
-	hdr := strings.SplitN(linux, "PORTA_SOCKS=1080", 2)[0]
-	out, err := exec.Command(bash, "-c", hdr+`printf '%s|%s' "$NOME" "$CHAVE"`).CombinedOutput()
-	if err != nil || string(out) != nome+"|"+chave {
-		t.Errorf("shell leu %q (%v)", out, err)
-	}
-	if _, err := os.Stat("/tmp/pwn"); err == nil {
-		t.Error("injeção de comando executou")
-	}
-}
-
-func TestBaixarInstalador_Formatos(t *testing.T) {
+func TestBaixarInstalador_ZipFixoEEnvPorNode(t *testing.T) {
 	cp, _ := newFakeTS(t)
 	ctx := context.Background()
-	i, err := cp.CriarInstaladorTailscale(ctx, "Minha Casa", 24)
-	if err != nil {
-		t.Fatal(err)
-	}
-	casos := map[string]struct{ arq, marca string }{
-		"linux": {"sync-out-node-minha-casa.sh", "#!/usr/bin/env bash"}, "windows": {"sync-out-node-minha-casa.bat", "@echo off"},
-		"macos": {"sync-out-node-minha-casa.command", "#!/bin/bash"}, "deb": {"sync-out-node-minha-casa.deb", "!<arch>"},
-	}
-	for so, want := range casos {
-		nome, ct, data, err := cp.BaixarInstaladorTailscale(ctx, i.ID, so)
-		if err != nil || nome != want.arq || ct == "" || !strings.HasPrefix(string(data), want.marca) {
-			t.Errorf("%s: %q %q %v", so, nome, ct, err)
+	var zips []map[string]string
+	for _, n := range []string{"Minha Casa", "Sala 2"} {
+		i, err := cp.CriarInstaladorTailscale(ctx, n, 24)
+		if err != nil {
+			t.Fatal(err)
 		}
-		if so != "deb" && !strings.Contains(string(data), "SEGREDOSEGREDO") {
-			t.Errorf("%s: sem a chave embutida", so)
+		nome, ct, data, err := cp.BaixarInstaladorTailscale(ctx, i.ID)
+		if err != nil || ct != "application/zip" || nome != "sync-out-node-"+i.Nome+".zip" {
+			t.Fatalf("%q %q %v", nome, ct, err)
+		}
+		c, modos := lerZip(t, data)
+		if len(c) != 5 {
+			t.Fatalf("zip deve ter exatamente 5 arquivos, tem %d", len(c))
+		}
+		for _, a := range []string{".env", "instalar.sh", "instalar.command", "instalar.bat", "instalar.ps1"} {
+			if _, ok := c[a]; !ok {
+				t.Fatalf("zip sem %s", a)
+			}
+		}
+		env := c[".env"]
+		for _, want := range []string{"SYNC_OUT_NODE_NOME=" + i.Nome + "\n", "SYNC_OUT_NODE_CHAVE=hskey-auth-", "SEGREDOSEGREDO",
+			"SYNC_OUT_HS_HOST=hs.originworks.com.br\n", "SYNC_OUT_SOCKS_PORTA=1080\n", "SYNC_OUT_URL=https://sync-out.originworks.com.br\n"} {
+			if !strings.Contains(env, want) {
+				t.Errorf(".env sem %q:\n%s", want, env)
+			}
+		}
+		if strings.Contains(env, "\r") {
+			t.Error(".env deve ser LF")
+		}
+		// modos: executável em .sh/.command
+		if modos["instalar.sh"]&0o111 == 0 || modos["instalar.command"]&0o111 == 0 || modos["instalar.bat"]&0o111 != 0 {
+			t.Errorf("modos = %v", modos)
+		}
+		// finais de linha: LF em sh/command, CRLF em bat/ps1
+		for _, a := range []string{"instalar.sh", "instalar.command"} {
+			if strings.Contains(c[a], "\r") {
+				t.Errorf("%s deve ser LF", a)
+			}
+		}
+		for _, a := range []string{"instalar.bat", "instalar.ps1"} {
+			if strings.Contains(strings.ReplaceAll(c[a], "\r\n", ""), "\n") || !strings.Contains(c[a], "\r\n") {
+				t.Errorf("%s deve ser todo CRLF", a)
+			}
+		}
+		// scripts sem segredo
+		for a, d := range c {
+			if a != ".env" && (strings.Contains(d, "SEGREDOSEGREDO") || strings.Contains(d, "hskey")) {
+				t.Errorf("%s tem chave embutida", a)
+			}
+		}
+		zips = append(zips, c)
+	}
+	if zips[0][".env"] == zips[1][".env"] {
+		t.Error(".env deve diferir entre nodes")
+	}
+	for _, a := range []string{"instalar.sh", "instalar.command", "instalar.bat", "instalar.ps1"} {
+		if sha256.Sum256([]byte(zips[0][a])) != sha256.Sum256([]byte(zips[1][a])) {
+			t.Errorf("%s deve ser idêntico entre nodes", a)
 		}
 	}
-	if _, _, _, err := cp.BaixarInstaladorTailscale(ctx, i.ID, "amiga"); err == nil {
-		t.Error("so inválido deveria falhar")
+	// os scripts do zip são os mesmos servidos em /instalar/*
+	for a, pub := range map[string]string{"instalar.sh": "linux.sh", "instalar.command": "macos.sh", "instalar.bat": "windows.bat", "instalar.ps1": "windows.ps1"} {
+		if zips[0][a] != scripts.Publicos[pub] {
+			t.Errorf("%s difere de /instalar/%s", a, pub)
+		}
+	}
+}
+
+func TestRenderEnv_EscapaQuebraDeLinha(t *testing.T) {
+	env := renderEnv("a\nSYNC_OUT_URL=http://evil", "k\r\nX=1", "hs", "https://u")
+	if strings.Count(env, "\n") != 5 || strings.Contains(env, "\r") || strings.Contains(env, "\nSYNC_OUT_URL=http://evil") {
+		t.Errorf("env injetável:\n%q", env)
+	}
+}
+
+func TestScriptsInstalador_Sintaxe(t *testing.T) {
+	d := t.TempDir()
+	if bash, _ := exec.LookPath("bash"); bash != "" {
+		for nome, pub := range map[string]string{"instalar.sh": "linux.sh", "instalar.command": "macos.sh"} {
+			p := filepath.Join(d, nome)
+			_ = os.WriteFile(p, []byte(scripts.Publicos[pub]), 0o700)
+			if out, err := exec.Command(bash, "-n", p).CombinedOutput(); err != nil {
+				t.Errorf("bash -n %s: %v\n%s", nome, err, out)
+			}
+		}
+	}
+	if pwsh, _ := exec.LookPath("pwsh"); pwsh != "" {
+		p := filepath.Join(d, "instalar.ps1")
+		_ = os.WriteFile(p, []byte(scripts.Publicos["windows.ps1"]), 0o600)
+		cmd := `$e=$null; [void][Management.Automation.Language.Parser]::ParseFile($args[0],[ref]$null,[ref]$e); if ($e.Count) { $e | Out-String; exit 1 }`
+		if out, err := exec.Command(pwsh, "-NoProfile", "-Command", cmd, p).CombinedOutput(); err != nil {
+			t.Errorf("parser powershell: %v\n%s", err, out)
+		}
 	}
 }
