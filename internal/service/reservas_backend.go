@@ -41,14 +41,15 @@ func (b *ReservasBackend) Nodes() []reservas.NodeInfo {
 		ip := e.GetEgressIP()
 		pref := b.cp.Router.NodePref(h)
 		ni := reservas.NodeInfo{
-			Hash:     h.Hex(),
-			Tag:      b.cp.Pool.ResolveNodeDisplayTag(h),
-			IP:       ip.String(),
-			Healthy:  e.IsHealthy() && ip.IsValid() && !b.cp.Pool.IsNodeDisabled(h),
-			Priority: pref.Priority,
-			Weight:   pref.Weight,
-			Tipo:     b.cp.Pool.NodeTipo(pref.Tipo, h),
-			Pool:     b.cp.Pool.NodePool(pref.Pool, h),
+			Hash:               h.Hex(),
+			Tag:                b.cp.Pool.ResolveNodeDisplayTag(h),
+			IP:                 ip.String(),
+			Healthy:            e.IsHealthy() && ip.IsValid() && !b.cp.Pool.IsNodeDisabled(h),
+			Priority:           pref.Priority,
+			Weight:             pref.Weight,
+			Tipo:               b.cp.Pool.NodeTipo(pref.Tipo, h),
+			Pool:               b.cp.Pool.NodePool(pref.Pool, h),
+			FalhasConsecutivas: int(e.FailureCount.Load()),
 		}
 		if b.cp.Engine != nil {
 			ni.Numero = b.cp.Engine.Numero(h.Hex())

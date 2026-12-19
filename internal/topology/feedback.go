@@ -8,6 +8,7 @@ import (
 	"github.com/Resinat/Resin/internal/model"
 	"github.com/Resinat/Resin/internal/netutil"
 	"github.com/Resinat/Resin/internal/node"
+	"github.com/Resinat/Resin/internal/nodestats"
 	"github.com/puzpuzpuz/xsync/v4"
 )
 
@@ -50,6 +51,7 @@ func (p *GlobalNodePool) ApplyFeedback(hash node.Hash, version uint64, f node.Fe
 	return applied
 }
 func (p *GlobalNodePool) applyFeedback(hash node.Hash, version uint64, f node.Feedback) bool {
+	result := f.Result // antes do breaker passivo: a contagem de falhas é sempre real
 	failed := (f.Result != nil && !*f.Result || f.Err != nil) && !errors.Is(f.Err, context.Canceled)
 	binding := node.BindingFromError(f.Err)
 	if binding == nil {
@@ -127,6 +129,15 @@ func (p *GlobalNodePool) applyFeedback(hash node.Hash, version uint64, f node.Fe
 		revokeBinding = failed && binding != nil && e.IsCircuitOpen()
 		return e, xsync.CancelOp
 	})
+	if applied && result != nil {
+		msg := ""
+		if f.LastError != nil {
+			msg = *f.LastError
+		} else if f.Err != nil {
+			msg = f.Err.Error()
+		}
+		nodestats.FalhasGlobal.Registrar(hash.Hex(), *result, f.Egress || f.Target != "", msg)
+	}
 	if revokeBinding {
 		binding.Invalidate()
 	}

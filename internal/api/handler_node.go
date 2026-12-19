@@ -40,6 +40,10 @@ func compareNodeSummaries(sortBy string, a, b service.NodeSummary) int {
 		order = strings.Compare(a.CreatedAt, b.CreatedAt)
 	case "failure_count":
 		order = cmp.Compare(a.FailureCount, b.FailureCount)
+	case "falhas_24h":
+		order = cmp.Compare(a.Falhas24h, b.Falhas24h)
+	case "taxa_falha_24h":
+		order = cmp.Compare(a.TaxaFalha24h, b.TaxaFalha24h)
 	case "region":
 		order = strings.Compare(a.Region, b.Region)
 	case "priority":
@@ -162,7 +166,7 @@ func HandleListNodes(cp *service.ControlPlaneService) http.HandlerFunc {
 			return
 		}
 
-		sorting, ok := parseSortingOrWriteInvalid(w, r, []string{"tag", "created_at", "failure_count", "region", "priority", "numero", "pool"}, "tag", "asc")
+		sorting, ok := parseSortingOrWriteInvalid(w, r, []string{"tag", "created_at", "failure_count", "region", "priority", "numero", "pool", "falhas_24h", "taxa_falha_24h"}, "tag", "asc")
 		if !ok {
 			return
 		}
