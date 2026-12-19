@@ -954,6 +954,11 @@ Note: Once enabled, requests without authentication information are rejected ins
   "确认解除": "Confirm release",
   "解除原因必填": "Release reason is required",
   "封禁已解除": "Block released",
+  "禁用": "Disabled",
+  "机房": "Datacenter",
+  "住宅": "Residential",
+  "菜单": "Menu",
+  "筛选": "Filters",
 };
 
 export function translateDocumentTitle(locale: AppLocale): string {
