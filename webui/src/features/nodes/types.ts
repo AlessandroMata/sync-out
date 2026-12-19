@@ -16,6 +16,14 @@ export type NodeSummary = {
   last_error?: string;
   circuit_open_since?: string;
   failure_count: number;
+  falhas_consecutivas: number;
+  falhas_1h: number;
+  falhas_24h: number;
+  sucessos_24h: number;
+  taxa_falha_24h: number;
+  ultima_falha_em?: string;
+  ultimo_erro?: string;
+  serie_24h?: { hora: string; sucessos: number; falhas: number }[];
   egress_ip?: string;
   reference_latency_ms?: number;
   region?: string;
@@ -43,7 +51,7 @@ export type PageResponse<T> = {
   unique_healthy_egress_ips: number;
 };
 
-export type NodeSortBy = "tag" | "created_at" | "failure_count" | "region" | "priority" | "numero" | "pool";
+export type NodeSortBy = "tag" | "created_at" | "failure_count" | "region" | "priority" | "numero" | "pool" | "falhas_24h" | "taxa_falha_24h";
 export type SortOrder = "asc" | "desc";
 
 export type NodeListFilters = {

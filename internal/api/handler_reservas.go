@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -217,8 +218,25 @@ func RegisterReservasRoutes(mux *http.ServeMux, m *reservas.Manager, tok ScopedT
 		WriteJSON(w, http.StatusOK, m.Status())
 	})
 
-	central("GET /api/v1/saidas", func(w http.ResponseWriter, _ *http.Request) {
-		WriteJSON(w, http.StatusOK, map[string]any{"items": m.Saidas()})
+	central("GET /api/v1/saidas", func(w http.ResponseWriter, r *http.Request) {
+		items := m.Saidas()
+		// sort_by=falhas_24h|taxa_falha_24h ordena do pior para o melhor (order=asc inverte).
+		by, asc := r.URL.Query().Get("sort_by"), r.URL.Query().Get("order") == "asc"
+		if by == "falhas_24h" || by == "taxa_falha_24h" {
+			key := func(s reservas.Saida) float64 {
+				if by == "falhas_24h" {
+					return float64(s.Falhas24h)
+				}
+				return s.TaxaFalha24h
+			}
+			sort.SliceStable(items, func(i, j int) bool {
+				if asc {
+					return key(items[i]) < key(items[j])
+				}
+				return key(items[i]) > key(items[j])
+			})
+		}
+		WriteJSON(w, http.StatusOK, map[string]any{"items": items})
 	})
 
 	central("GET /api/v1/eventos", func(w http.ResponseWriter, r *http.Request) {

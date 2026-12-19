@@ -26,6 +26,25 @@ import type { NodeSummary } from "./types";
 import { getAllRegions, getRegionName } from "./regions";
 import type { NodeListFilters, NodeSortBy, SortOrder } from "./types";
 
+function FalhasSerie({ serie }: { serie?: { hora: string; sucessos: number; falhas: number }[] }) {
+  if (!serie?.length) return <p>-</p>;
+  const max = Math.max(1, ...serie.map((p) => p.falhas + p.sucessos));
+  return (
+    <div style={{ display: "flex", alignItems: "flex-end", gap: 2, height: 40 }}>
+      {serie.map((p) => (
+        <div
+          key={p.hora}
+          title={`${new Date(p.hora).toLocaleString("pt-BR")}: ${p.falhas} falhas, ${p.sucessos} sucessos`}
+          style={{ flex: 1, height: 40, display: "flex", flexDirection: "column", justifyContent: "flex-end" }}
+        >
+          <div style={{ height: `${(p.falhas / max) * 100}%`, background: "#dc2626" }} />
+          <div style={{ height: `${(p.sucessos / max) * 100}%`, background: "#16a34a", opacity: 0.5 }} />
+        </div>
+      ))}
+    </div>
+  );
+}
+
 type NodeStatusFilter = "all" | "healthy" | "circuit_open" | "error" | "disabled";
 type NodeDisplayStatus = "healthy" | "circuit_open" | "pending_test" | "error" | "disabled";
 type ProbeAction = "egress" | "latency";
@@ -854,16 +873,28 @@ export function NodesPage() {
         />
       ),
     }),
-    col.accessor("failure_count", {
+    col.accessor("falhas_24h", {
       header: () => (
-        <button type="button" className="table-sort-btn" onClick={() => changeSort("failure_count")}>
-          {t("连续失败")}
-          <span>{sortIndicator(sortBy === "failure_count", sortOrder)}</span>
+        <button type="button" className="table-sort-btn" onClick={() => changeSort("falhas_24h")}>
+          Falhas 24h
+          <span>{sortIndicator(sortBy === "falhas_24h", sortOrder)}</span>
         </button>
       ),
       cell: (info) => {
         const node = info.row.original;
-        return !node.has_outbound ? "-" : node.failure_count;
+        const taxa = node.taxa_falha_24h ?? 0;
+        const cor = taxa >= 0.1 ? "#dc2626" : taxa >= 0.02 ? "#ca8a04" : "#16a34a";
+        const dica = [
+          `Consecutivas: ${node.falhas_consecutivas}`,
+          `Última hora: ${node.falhas_1h}`,
+          `Última falha: ${node.ultima_falha_em ? formatRelativeTime(node.ultima_falha_em) : "nunca"}`,
+          `Último erro: ${node.ultimo_erro || "-"}`,
+        ].join("\n");
+        return (
+          <span style={{ color: cor, whiteSpace: "nowrap" }} title={dica}>
+            {node.falhas_24h} ({(taxa * 100).toFixed(1)}%)
+          </span>
+        );
       },
     }),
     col.display({
@@ -1194,8 +1225,12 @@ export function NodesPage() {
                     <p>{formatDateTime(detailNode.created_at)}</p>
                   </div>
                   <div>
-                    <span>{t("连续失败")}</span>
-                    <p>{!detailNode.has_outbound ? "-" : detailNode.failure_count}</p>
+                    <span>Falhas consecutivas</span>
+                    <p>{!detailNode.has_outbound ? "-" : detailNode.falhas_consecutivas}</p>
+                  </div>
+                  <div>
+                    <span>Falhas por hora (24h)</span>
+                    <FalhasSerie serie={detailNode.serie_24h} />
                   </div>
                   <div>
                     <span>{t("优先级")}</span>

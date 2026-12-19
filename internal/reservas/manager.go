@@ -16,23 +16,25 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Resinat/Resin/internal/nodestats"
 	"github.com/Resinat/Resin/internal/state"
 	"gopkg.in/yaml.v3"
 )
 
 // NodeInfo is a node as seen by the reservation engine.
 type NodeInfo struct {
-	Hash     string
-	Tag      string
-	IP       string
-	Healthy  bool // outbound ready, circuit closed, egress IP known, enabled
-	Priority int
-	Weight   int
-	Tipo     string
-	Pool     string    // "" = sem pool
-	Numero   int       // número fixo da saída
-	Provedor string    // provedor da subscription (campo) ou source_type
-	Desde    time.Time // circuito aberto desde (zero = sem dado)
+	Hash               string
+	Tag                string
+	IP                 string
+	FalhasConsecutivas int
+	Healthy            bool // outbound ready, circuit closed, egress IP known, enabled
+	Priority           int
+	Weight             int
+	Tipo               string
+	Pool               string    // "" = sem pool
+	Numero             int       // número fixo da saída
+	Provedor           string    // provedor da subscription (campo) ou source_type
+	Desde              time.Time // circuito aberto desde (zero = sem dado)
 }
 
 // Backend is the node pool / router side.
@@ -248,6 +250,11 @@ func New(be Backend, st Store, opt Options) (*Manager, error) {
 	if m.opt.RotacaoPorHora <= 0 {
 		m.opt.RotacaoPorHora = defaultRotacaoPorHora
 	}
+	if fs, ok := st.(nodestats.FalhasStore); ok {
+		if err := nodestats.FalhasGlobal.Load(fs); err != nil {
+			log.Printf("reservas: carregar falhas: %v", err)
+		}
+	}
 	m.carregarRotacoes()
 	m.carregarReservas()
 	m.carregarCentral()
@@ -266,6 +273,11 @@ func (m *Manager) Run(ctx context.Context) {
 	mt := time.NewTicker(time.Minute)
 	defer mt.Stop()
 	flush := func() {
+		if fs, ok := m.st.(nodestats.FalhasStore); ok {
+			if err := nodestats.FalhasGlobal.Flush(fs); err != nil {
+				log.Printf("reservas: flush falhas: %v", err)
+			}
+		}
 		if err := m.FlushEstatisticas(); err != nil {
 			log.Printf("reservas: flush estatisticas: %v", err)
 		}
@@ -1162,6 +1174,7 @@ type Saida struct {
 	Bloqueios      []SaidaBloqueio `json:"bloqueios"`
 	// IPCompartilhadoCom lista as outras saídas com o mesmo IP de egress.
 	IPCompartilhadoCom []string `json:"ip_compartilhado_com,omitempty"`
+	nodestats.FalhasResumo
 }
 
 // Saidas lists every egress with state, active reservations and blocks.
@@ -1204,7 +1217,8 @@ func (m *Manager) Saidas() []Saida {
 		sort.Strings(comp)
 		sort.Slice(bl, func(i, j int) bool { return bl[i].Chave < bl[j].Chave })
 		s := Saida{Saida: n.Tag, Hash: n.Hash, Numero: n.Numero, Tipo: n.Tipo, Pool: n.Pool, Provedor: n.Provedor, Maquina: m.opt.Maquina, IP: n.IP,
-			Estado: "no_ar", ReservasAtivas: ativas[n.Hash], Bloqueios: bl, IPCompartilhadoCom: comp}
+			Estado: "no_ar", ReservasAtivas: ativas[n.Hash], Bloqueios: bl, IPCompartilhadoCom: comp,
+			FalhasResumo: nodestats.FalhasGlobal.Resumo(n.Hash, n.FalhasConsecutivas)}
 		switch {
 		case !n.Healthy:
 			s.Estado, s.Desde = "caiu", rfc(n.Desde)

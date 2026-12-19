@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Resinat/Resin/internal/nodestats"
 	"github.com/Resinat/Resin/internal/state"
 )
 
@@ -249,6 +250,7 @@ func (m *Manager) migrar(old, novo, ip string) {
 	if err := m.st.MigrarNodeHash(old, novo); err != nil {
 		log.Printf("reservas: migrar hash %s->%s: %v", old, novo, err)
 	}
+	nodestats.FalhasGlobal.Migrar(old, novo)
 	for _, r := range m.res {
 		if r.node == old {
 			r.node = novo

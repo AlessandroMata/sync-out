@@ -585,33 +585,35 @@ type PlatformSpecFilter struct {
 
 // NodeSummary is the API response for a node.
 type NodeSummary struct {
-	NodeHash                         string    `json:"node_hash"`
-	CreatedAt                        string    `json:"created_at"`
-	Enabled                          bool      `json:"enabled"`
-	DisplayTag                       string    `json:"display_tag,omitempty"`
-	ChainProxy                       bool      `json:"chain_proxy"`
-	RelayNodeHash                    string    `json:"relay_node_hash,omitempty"`
-	RelayNodeTag                     string    `json:"relay_node_tag,omitempty"`
-	HasOutbound                      bool      `json:"has_outbound"`
-	LastError                        string    `json:"last_error,omitempty"`
-	CircuitOpenSince                 *string   `json:"circuit_open_since"`
-	FailureCount                     int       `json:"failure_count"`
-	EgressIP                         string    `json:"egress_ip,omitempty"`
-	Region                           string    `json:"region,omitempty"`
-	LastEgressUpdate                 string    `json:"last_egress_update,omitempty"`
-	LastLatencyProbeAttempt          string    `json:"last_latency_probe_attempt,omitempty"`
-	LastAuthorityLatencyProbeAttempt string    `json:"last_authority_latency_probe_attempt,omitempty"`
-	ReferenceLatencyMs               *float64  `json:"reference_latency_ms,omitempty"`
-	LastEgressUpdateAttempt          string    `json:"last_egress_update_attempt,omitempty"`
-	Tags                             []NodeTag `json:"tags"`
-	ActiveConnections                int64     `json:"active_connections"`
-	RxBytesPerSec                    int64     `json:"rx_bytes_per_sec"`
-	TxBytesPerSec                    int64     `json:"tx_bytes_per_sec"`
-	Priority                         int       `json:"priority"`
-	Weight                           int       `json:"weight"`
-	Tipo                             string    `json:"tipo"`
-	Numero                           int       `json:"numero"`
-	Pool                             string    `json:"pool"`
+	NodeHash         string  `json:"node_hash"`
+	CreatedAt        string  `json:"created_at"`
+	Enabled          bool    `json:"enabled"`
+	DisplayTag       string  `json:"display_tag,omitempty"`
+	ChainProxy       bool    `json:"chain_proxy"`
+	RelayNodeHash    string  `json:"relay_node_hash,omitempty"`
+	RelayNodeTag     string  `json:"relay_node_tag,omitempty"`
+	HasOutbound      bool    `json:"has_outbound"`
+	LastError        string  `json:"last_error,omitempty"`
+	CircuitOpenSince *string `json:"circuit_open_since"`
+	FailureCount     int     `json:"failure_count"`
+	nodestats.FalhasResumo
+	Serie24h                         []nodestats.SerieHora `json:"serie_24h,omitempty"`
+	EgressIP                         string                `json:"egress_ip,omitempty"`
+	Region                           string                `json:"region,omitempty"`
+	LastEgressUpdate                 string                `json:"last_egress_update,omitempty"`
+	LastLatencyProbeAttempt          string                `json:"last_latency_probe_attempt,omitempty"`
+	LastAuthorityLatencyProbeAttempt string                `json:"last_authority_latency_probe_attempt,omitempty"`
+	ReferenceLatencyMs               *float64              `json:"reference_latency_ms,omitempty"`
+	LastEgressUpdateAttempt          string                `json:"last_egress_update_attempt,omitempty"`
+	Tags                             []NodeTag             `json:"tags"`
+	ActiveConnections                int64                 `json:"active_connections"`
+	RxBytesPerSec                    int64                 `json:"rx_bytes_per_sec"`
+	TxBytesPerSec                    int64                 `json:"tx_bytes_per_sec"`
+	Priority                         int                   `json:"priority"`
+	Weight                           int                   `json:"weight"`
+	Tipo                             string                `json:"tipo"`
+	Numero                           int                   `json:"numero"`
+	Pool                             string                `json:"pool"`
 }
 
 // IsHealthyAndEnabled follows the node-summary health rule used by API/UI
@@ -637,6 +639,7 @@ func (s *ControlPlaneService) nodeEntryToSummary(h node.Hash, entry *node.NodeEn
 		LastError:    entry.GetLastError(),
 		FailureCount: int(entry.FailureCount.Load()),
 	}
+	ns.FalhasResumo = nodestats.FalhasGlobal.Resumo(h.Hex(), ns.FailureCount)
 	ns.ActiveConnections, ns.RxBytesPerSec, ns.TxBytesPerSec = nodestats.Snapshot(h)
 	ns.Priority, ns.Weight = routing.DefaultPriority, routing.DefaultWeight
 	override, poolOverride := "", ""

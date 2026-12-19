@@ -2,6 +2,7 @@ package service
 
 import (
 	"encoding/json"
+	"github.com/Resinat/Resin/internal/nodestats"
 	"strconv"
 	"strings"
 	"time"
@@ -238,6 +239,7 @@ func (s *ControlPlaneService) GetNode(hashStr string) (*NodeSummary, error) {
 		return nil, notFound("node not found")
 	}
 	ns := s.nodeEntryToSummary(h, entry)
+	ns.Serie24h = nodestats.FalhasGlobal.Serie(h.Hex())
 	return &ns, nil
 }
 
