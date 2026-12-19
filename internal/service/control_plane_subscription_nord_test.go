@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Resinat/Resin/internal/subscription"
 )
@@ -63,5 +64,30 @@ func TestNordPrivateKey_RejectedViaAPI(t *testing.T) {
 	_, err = cp.CreateSubscription(CreateSubscriptionRequest{Name: &name, SourceType: &st, PrivateKey: &k})
 	if !errors.As(err, &se) || se.Code != "chave_so_por_env" {
 		t.Fatalf("create err = %v", err)
+	}
+}
+
+func TestProvedor_PatchEFallbackParaSourceType(t *testing.T) {
+	cp, sub, _ := newPoolsTestCP(t)
+	sub.SetSourceType(subscription.SourceTypeLocal)
+	sub.SetContent(`{"outbounds":[]}`)
+	sub.SetFetchConfig("", int64(time.Minute))
+	be := NewReservasBackend(cp)
+	provedores := func() map[string]bool {
+		m := map[string]bool{}
+		for _, n := range be.Nodes() {
+			m[n.Provedor] = true
+		}
+		return m
+	}
+	if p := provedores(); !p["local"] || len(p) != 1 {
+		t.Fatalf("sem campo deve cair no source_type: %v", p)
+	}
+	resp, err := cp.UpdateSubscription("s1", json.RawMessage(`{"provedor":" NordVPN "}`))
+	if err != nil || resp.Provedor != "nordvpn" {
+		t.Fatalf("resp=%+v err=%v", resp, err)
+	}
+	if p := provedores(); !p["nordvpn"] || len(p) != 1 {
+		t.Fatalf("provedor do node = provedor da subscription: %v", p)
 	}
 }

@@ -116,6 +116,7 @@ var subscriptionPatchAllowedFields = map[string]bool{
 	"default_routing_disabled":   true,
 	"tipo":                       true,
 	"pool":                       true,
+	"provedor":                   true,
 	"chain_proxy":                true,
 	"chain_relay":                true,
 	"name":                       true,

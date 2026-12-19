@@ -130,6 +130,7 @@ type Subscription struct {
 	defaultRoutingDisabled bool
 	tipo                   string
 	pool                   string
+	provedor               string
 	ephemeral              bool
 	incrementalAliveNodes  bool
 	chainProxy             bool
@@ -460,6 +461,20 @@ func (s *Subscription) Pool() string {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return s.pool
+}
+
+// Provedor returns the free-text provider label ("" = unset; use SourceType).
+func (s *Subscription) Provedor() string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.provedor
+}
+
+// SetProvedor updates the provider label.
+func (s *Subscription) SetProvedor(v string) {
+	s.mu.Lock()
+	s.provedor = v
+	s.mu.Unlock()
 }
 
 func (s *Subscription) SetPool(v string) {

@@ -26,6 +26,7 @@ function normalizeSubscription(raw: ApiSubscription): Subscription {
     max_connections: raw.max_connections ?? 0,
     default_routing_disabled: raw.default_routing_disabled === true,
     tipo: raw.tipo ?? "",
+    provedor: raw.provedor ?? "",
     last_checked: raw.last_checked || "",
     last_updated: raw.last_updated || "",
     last_error: raw.last_error || "",

@@ -32,6 +32,7 @@ type Subscription struct {
 	DefaultRoutingDisabled    bool   `json:"default_routing_disabled"`
 	Tipo                      string `json:"tipo"`
 	Pool                      string `json:"pool"`
+	Provedor                  string `json:"provedor"`
 	Ephemeral                 bool   `json:"ephemeral"`
 	IncrementalAliveNodes     bool   `json:"incremental_alive_nodes"`
 	ChainProxy                bool   `json:"chain_proxy"`

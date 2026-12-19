@@ -485,3 +485,16 @@ func TestRotacaoEscolheBloqueadaHaMaisTempoPorInicio(t *testing.T) {
 		t.Fatalf("deveria trocar n1 (bloqueada há mais tempo): %v", e.st.tipos())
 	}
 }
+
+func TestTribunalParadoDedupa10Min(t *testing.T) {
+	outro := nord("n1")
+	outro.Provedor = "remote"
+	e := setupOpt(t, optRot(), cfgYAML, outro)
+	bloq(t, e, "lista/n1", chaveESAJ)
+	e.ck.advance(time.Minute)
+	bloq(t, e, "lista/n1", chaveESAJ) // re-bloqueio: mesmo (chave, motivo) dentro de 10 min
+	eq(t, e.st.tipos(), []string{reservas.EvTribunalParado})
+	e.ck.advance(10 * time.Minute)
+	bloq(t, e, "lista/n1", chaveESAJ)
+	eq(t, e.st.tipos(), []string{reservas.EvTribunalParado, reservas.EvTribunalParado})
+}

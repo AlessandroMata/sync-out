@@ -18,6 +18,7 @@ export type Subscription = {
   enabled: boolean;
   default_routing_disabled: boolean;
   tipo: string;
+  provedor: string;
   created_at: string;
   last_checked?: string;
   last_updated?: string;
@@ -43,6 +44,7 @@ export type SubscriptionCreateInput = {
   enabled?: boolean;
   default_routing_disabled?: boolean;
   tipo?: string;
+  provedor?: string;
   ephemeral?: boolean;
   incremental_alive_nodes?: boolean;
   chain_proxy?: boolean;

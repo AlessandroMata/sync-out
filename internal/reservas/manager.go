@@ -28,9 +28,9 @@ type NodeInfo struct {
 	Priority int
 	Weight   int
 	Tipo     string
-	Pool     string // "" = sem pool
-	Numero   int    // número fixo da saída
-	Provedor string    // source_type da subscription
+	Pool     string    // "" = sem pool
+	Numero   int       // número fixo da saída
+	Provedor string    // provedor da subscription (campo) ou source_type
 	Desde    time.Time // circuito aberto desde (zero = sem dado)
 }
 
@@ -181,6 +181,7 @@ type Manager struct {
 	// inside trocaMu, never the reverse.
 	trocaMu    sync.Mutex
 	rotPorNode map[string]time.Time
+	paradoEm   map[string]time.Time // chave|motivo -> último tribunal_parado; guarda trocaMu
 	rotHora    []time.Time
 
 	purgeAt time.Time // última poda do histórico de bloqueios
@@ -960,7 +961,7 @@ func (m *Manager) Status() []StatusTribunal {
 	for _, ef := range m.cfg.Efetivos() {
 		st := StatusTribunal{Ativo: ef.Ativo, Chave: ef.Chave, Rotulo: rotuloDe(ef.Chave, ef.Rotulo), Tecnica: EhTecnica(ef.Chave), Hosts: ef.Hosts, Limites: ef.Limites, PrioridadeMax: ef.PrioridadeMax,
 			TiposAceitos: append([]string{}, ef.TiposAceitos...), PoolsAceitos: append([]string{}, ef.PoolsAceitos...),
-			UsoDiario:    []StatusUso{}, Bloqueios: []StatusBloqueio{}, Reservas: []StatusReserva{}}
+			UsoDiario: []StatusUso{}, Bloqueios: []StatusBloqueio{}, Reservas: []StatusReserva{}}
 		for _, n := range nodes {
 			if _, blk := m.bloqueado(n.Hash, ef.Chave, now); n.Healthy && ef.aceita(n.Tipo, n.Pool) && !blk {
 				st.SaidasElegiveis++

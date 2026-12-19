@@ -15,6 +15,7 @@ func TestSubscriptionChainMigrationAndConstraints(t *testing.T) {
 	}
 	// Recreate a real pre-feature version and upgrade its existing row.
 	for _, name := range []string{
+		"000023_provedor.down.sql",
 		"000022_reservas.down.sql",
 		"000021_pools_numero.down.sql",
 		"000020_blacklist.down.sql",

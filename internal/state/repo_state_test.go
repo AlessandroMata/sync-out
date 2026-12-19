@@ -930,12 +930,14 @@ func TestNordPrivateKey_NotPersistedAndMigrationClears(t *testing.T) {
 	if err := repo.UpsertSubscription(sub); err != nil { // upsert must not touch the column
 		t.Fatal(err)
 	}
-	down21, err := migrationsFS.ReadFile("migrations/state/000021_pools_numero.down.sql")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := repo.db.Exec(string(down21)); err != nil { // 21 não é re-executável: desfaz antes de rebobinar
-		t.Fatal(err)
+	for _, name := range []string{"000023_provedor.down.sql", "000022_reservas.down.sql", "000021_pools_numero.down.sql"} { // não re-executáveis: desfaz antes de rebobinar
+		down, err := migrationsFS.ReadFile("migrations/state/" + name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := repo.db.Exec(string(down)); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if _, err := repo.db.Exec(`UPDATE schema_migrations SET version = 17`); err != nil {
 		t.Fatal(err)
@@ -949,6 +951,18 @@ func TestNordPrivateKey_NotPersistedAndMigrationClears(t *testing.T) {
 	}
 	subs, err := repo.ListSubscriptions()
 	if err != nil || len(subs) != 1 || subs[0].NordCountryID != 30 {
+		t.Fatalf("subs=%+v err=%v", subs, err)
+	}
+}
+
+func TestSubscriptionProvedorRoundTrip(t *testing.T) {
+	repo := newTestStateRepo(t)
+	sub := model.Subscription{ID: "p1", Name: "nordvpn", SourceType: "local", Content: "{}", Provedor: "nordvpn", UpdateIntervalNs: int64(time.Minute)}
+	if err := repo.UpsertSubscription(sub); err != nil {
+		t.Fatal(err)
+	}
+	subs, err := repo.ListSubscriptions()
+	if err != nil || len(subs) != 1 || subs[0].Provedor != "nordvpn" {
 		t.Fatalf("subs=%+v err=%v", subs, err)
 	}
 }

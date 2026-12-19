@@ -269,6 +269,9 @@ func (m *Manager) Bloquear(p BloqueioPedido) (*BloqueioResp, error) {
 	return r, err
 }
 
+// paradoDedup is the minimum gap between two tribunal_parado events of the same (chave, motivo).
+const paradoDedup = 10 * time.Minute
+
 // verificarParada rotates one NordVPN output when every eligible vpn output
 // of chave is blocked, within the caps; above them it records tribunal_parado.
 // "Blocked longest" is approximated by the earliest block expiry.
@@ -318,6 +321,14 @@ func (m *Manager) verificarParada(chave string) {
 	}
 	defer m.trocaMu.Unlock()
 	parado := func(motivo string) {
+		k := chave + "|" + motivo
+		if t, ok := m.paradoEm[k]; ok && now.Sub(t) < paradoDedup {
+			return
+		}
+		if m.paradoEm == nil {
+			m.paradoEm = map[string]time.Time{}
+		}
+		m.paradoEm[k] = now
 		m.registrar(state.Evento{Tipo: EvTribunalParado, Chave: chave, Motivo: motivo})
 	}
 	if len(cands) == 0 {

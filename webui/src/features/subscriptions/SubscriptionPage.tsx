@@ -72,6 +72,7 @@ const subscriptionCreateSchema = z.object({
   incremental_alive_nodes: z.boolean(),
   default_routing_disabled: z.boolean(),
   tipo: z.string(),
+  provedor: z.string(),
   chain_mode: z.enum(["off", "relay", "landing"]),
 }).superRefine((value, ctx) => {
   const url = value.url.trim();
@@ -187,6 +188,7 @@ function subscriptionToEditForm(subscription: Subscription): SubscriptionEditFor
     incremental_alive_nodes: subscription.incremental_alive_nodes,
     default_routing_disabled: subscription.default_routing_disabled,
     tipo: subscription.tipo,
+    provedor: subscription.provedor,
     chain_mode: subscriptionChainMode(subscription),
   };
 }
@@ -343,6 +345,7 @@ export function SubscriptionPage() {
       incremental_alive_nodes: false,
       default_routing_disabled: false,
       tipo: "",
+      provedor: "",
       chain_mode: "off",
     },
   });
@@ -379,6 +382,7 @@ export function SubscriptionPage() {
       incremental_alive_nodes: false,
       default_routing_disabled: false,
       tipo: "",
+      provedor: "",
       chain_mode: "off",
     },
   });
@@ -454,6 +458,7 @@ export function SubscriptionPage() {
         incremental_alive_nodes: false,
         default_routing_disabled: false,
         tipo: "",
+        provedor: "",
         chain_mode: "off",
       });
       showToast("success", t("订阅 {{name}} 创建成功", { name: created.name }));
@@ -638,6 +643,7 @@ export function SubscriptionPage() {
       incremental_alive_nodes: values.incremental_alive_nodes,
       default_routing_disabled: values.default_routing_disabled,
       tipo: values.tipo,
+      provedor: values.provedor,
       chain_proxy: values.chain_mode === "landing",
       chain_relay: values.chain_mode === "relay",
       ...(values.source_type === "nordvpn"
@@ -1216,6 +1222,11 @@ export function SubscriptionPage() {
 
                     </div>
 
+
+                    <div className="field-group">
+                      <label className="field-label" htmlFor="edit-sub-provedor">{t("供应商标签")}</label>
+                      <Input id="edit-sub-provedor" placeholder="nordvpn" {...editForm.register("provedor")} />
+                    </div>
 
                     <div className="field-group">
                       <label className="field-label field-label-with-info" htmlFor="edit-sub-chain-mode">

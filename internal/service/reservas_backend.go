@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"net/netip"
+	"os"
 	"sync"
 	"time"
 
@@ -53,7 +54,7 @@ func (b *ReservasBackend) Nodes() []reservas.NodeInfo {
 			ni.Numero = b.cp.Engine.Numero(h.Hex())
 		}
 		if sub := b.cp.Pool.ResolveNodeSubscription(h); sub != nil {
-			ni.Provedor = sub.SourceType()
+			ni.Provedor = provedorDe(sub)
 		}
 		if ns := e.CircuitOpenSince.Load(); ns != 0 {
 			ni.Desde = time.Unix(0, ns)
@@ -103,6 +104,29 @@ func (b *ReservasBackend) SetLease(conta, nodeHash, ip string, expira time.Time)
 	})
 }
 
+// provedorDe is the subscription's free-text provider, falling back to its source type.
+func provedorDe(sub *subscription.Subscription) string {
+	if p := sub.Provedor(); p != "" {
+		return p
+	}
+	return sub.SourceType()
+}
+
+// persistSub writes the subscription (with content) back to state.db.
+func (b *ReservasBackend) persistSub(sub *subscription.Subscription, content string) error {
+	proxy, relay := sub.ChainConfig()
+	nord := sub.Nord()
+	return b.cp.Engine.UpsertSubscription(model.Subscription{
+		ID: sub.ID, Name: sub.Name(), SourceType: sub.SourceType(), URL: sub.URL(), Content: content,
+		NordCountryID: nord.CountryID, NordMaxConnections: nord.MaxConnections,
+		UpdateIntervalNs: sub.UpdateIntervalNs(), Enabled: sub.Enabled(),
+		DefaultRoutingDisabled: sub.DefaultRoutingDisabled(), Tipo: sub.Tipo(), Pool: sub.Pool(), Provedor: sub.Provedor(),
+		Ephemeral: sub.Ephemeral(), IncrementalAliveNodes: sub.IncrementalAliveNodes(),
+		ChainProxy: proxy, ChainRelay: relay, EphemeralNodeEvictDelayNs: sub.EphemeralNodeEvictDelayNs(),
+		CreatedAtNs: sub.CreatedAtNs, UpdatedAtNs: time.Now().UnixNano(),
+	})
+}
+
 // nodeServer returns the "server" field of a sing-box outbound.
 func nodeServer(raw []byte) string {
 	var o struct {
@@ -126,8 +150,12 @@ func (b *ReservasBackend) TrocarIP(hashHex string) (reservas.Troca, error) {
 	}
 	entry, ok := cp.Pool.GetEntry(h)
 	sub := cp.Pool.ResolveNodeSubscription(h)
-	if !ok || sub == nil || sub.SourceType() != subscription.SourceTypeNordVPN {
-		return reservas.Troca{}, errors.New("node não é de fonte nordvpn")
+	if !ok || sub == nil || provedorDe(sub) != subscription.SourceTypeNordVPN {
+		return reservas.Troca{}, errors.New("node não é de provedor nordvpn")
+	}
+	local := sub.SourceType() == subscription.SourceTypeLocal
+	if !local && sub.SourceType() != subscription.SourceTypeNordVPN {
+		return reservas.Troca{}, errors.New("troca de IP exige subscription nordvpn ou local")
 	}
 	managed, ok := sub.ManagedNodes().LoadNode(h)
 	if !ok {
@@ -137,6 +165,9 @@ func (b *ReservasBackend) TrocarIP(hashHex string) (reservas.Troca, error) {
 		return reservas.Troca{}, errors.New("probe/scheduler indisponível")
 	}
 	cfg := sub.Nord()
+	if local {
+		cfg = subscription.NordConfig{CountryID: subscription.NordCountryBrasil}
+	}
 	if cfg.MaxConnections < 1 {
 		cfg.MaxConnections = subscription.NordDefaultMaxConnections
 	}
@@ -154,7 +185,15 @@ func (b *ReservasBackend) TrocarIP(hashHex string) (reservas.Troca, error) {
 		return reservas.Troca{}, err
 	}
 	oldRaw := append([]byte(nil), entry.RawOptions...)
-	newRaw, err := subscription.NordRetarget(oldRaw, pick)
+	var newRaw json.RawMessage
+	var oldContent, newContent string
+	if local {
+		oldContent = sub.Content()
+		newContent, _, newRaw, err = subscription.RetargetLocalContent(oldContent,
+			func(r json.RawMessage) bool { return node.HashFromRawOptions(r) == h }, pick, os.Getenv(subscription.NordPrivateKeyEnv))
+	} else {
+		newRaw, err = subscription.NordRetarget(oldRaw, pick)
+	}
 	if err != nil {
 		return reservas.Troca{}, err
 	}
@@ -167,13 +206,26 @@ func (b *ReservasBackend) TrocarIP(hashHex string) (reservas.Troca, error) {
 			log.Printf("reservas: mover numero %s -> %s: %v", h.Hex(), newH.Hex(), err)
 		}
 	}
+	var persistErr error
 	sub.WithOpLock(func() {
+		if local {
+			if persistErr = b.persistSub(sub, newContent); persistErr != nil {
+				return
+			}
+			sub.SetContent(newContent)
+		}
 		mn := sub.ManagedNodes()
 		mn.Delete(h)
 		mn.StoreNode(newH, managed)
 		cp.Pool.RemoveNodeFromSub(h, sub.ID)
 		cp.Pool.AddNodeFromSub(newH, newRaw, sub.ID)
 	})
+	if persistErr != nil {
+		if cp.Engine != nil {
+			_ = cp.Engine.MoverNumero(newH.Hex(), h.Hex())
+		}
+		return reservas.Troca{}, fmt.Errorf("persistir conteúdo da subscription: %w", persistErr)
+	}
 	cp.Router.SetNodePref(newH, pref)
 	if cp.Engine != nil {
 		if err := cp.Engine.UpsertNodeRouting(state.NodeRouting{NodeHash: newH.Hex(), Priority: pref.Priority, Weight: pref.Weight, Tipo: pref.Tipo, Pool: pref.Pool}); err != nil {
@@ -187,6 +239,12 @@ func (b *ReservasBackend) TrocarIP(hashHex string) (reservas.Troca, error) {
 	}
 	if err != nil {
 		sub.WithOpLock(func() {
+			if local {
+				sub.SetContent(oldContent)
+				if err := b.persistSub(sub, oldContent); err != nil {
+					log.Printf("reservas: reverter conteúdo da subscription %s: %v", sub.ID, err)
+				}
+			}
 			mn := sub.ManagedNodes()
 			mn.Delete(newH)
 			mn.StoreNode(h, managed)

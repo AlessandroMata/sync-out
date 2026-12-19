@@ -172,3 +172,68 @@ func NordRetarget(raw json.RawMessage, pick NordPick) (json.RawMessage, error) {
 	m["peer_public_key"] = pick.PublicKey
 	return json.Marshal(m)
 }
+
+// NordCountryBrasil is the NordVPN country_id used when swapping local-list outbounds.
+const NordCountryBrasil = 30
+
+// RetargetLocalContent rewrites ONLY the outbound selected by match in a local
+// sing-box JSON content ({"outbounds":[...]} or a bare array): server and
+// peer_public_key point to pick; tag, local_address, mtu etc. stay. When the
+// outbound has no private_key, fallbackKey fills it. Other outbounds and
+// top-level keys are returned byte-identical. It returns the new content plus
+// the old and new raw outbound.
+func RetargetLocalContent(content string, match func(json.RawMessage) bool, pick NordPick, fallbackKey string) (string, json.RawMessage, json.RawMessage, error) {
+	var top map[string]json.RawMessage
+	var outs []json.RawMessage
+	data := []byte(content)
+	if err := json.Unmarshal(data, &top); err == nil {
+		if err := json.Unmarshal(top["outbounds"], &outs); err != nil {
+			return "", nil, nil, fmt.Errorf("conteúdo local sem outbounds sing-box: %w", err)
+		}
+	} else if err := json.Unmarshal(data, &outs); err != nil {
+		return "", nil, nil, fmt.Errorf("conteúdo local não é JSON sing-box: %w", err)
+	}
+	idx := -1
+	for i, o := range outs {
+		if match(o) {
+			idx = i
+			break
+		}
+	}
+	if idx < 0 {
+		return "", nil, nil, fmt.Errorf("outbound não encontrado no conteúdo local")
+	}
+	oldRaw := outs[idx]
+	newRaw, err := NordRetarget(oldRaw, pick)
+	if err != nil {
+		return "", nil, nil, err
+	}
+	if fallbackKey != "" {
+		newRaw = withPrivateKeyIfEmpty(newRaw, fallbackKey)
+	}
+	outs[idx] = newRaw
+	var out []byte
+	if top != nil {
+		if top["outbounds"], err = json.Marshal(outs); err != nil {
+			return "", nil, nil, err
+		}
+		out, err = json.Marshal(top)
+	} else {
+		out, err = json.Marshal(outs)
+	}
+	if err != nil {
+		return "", nil, nil, err
+	}
+	return string(out), oldRaw, newRaw, nil
+}
+
+func withPrivateKeyIfEmpty(raw json.RawMessage, key string) json.RawMessage {
+	var m map[string]any
+	if json.Unmarshal(raw, &m) != nil {
+		return raw
+	}
+	if k, _ := m["private_key"].(string); k != "" {
+		return raw
+	}
+	return withPrivateKey(raw, key)
+}
