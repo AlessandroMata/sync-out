@@ -5,12 +5,13 @@
 set -euo pipefail
 
 AUTHKEY="${1:-}"
-LOGIN_SERVER="${2:-https://hs.originworks.com.br}"
+HS_HOST="${2:-hs.originworks.com.br}"   # Headscale publicado no túnel Cloudflare (TCP)
+LOGIN_SERVER="http://127.0.0.1:18080"     # cloudflared access tcp local -> túnel -> Headscale
 PORT=1080
 CONF=/etc/sing-box/config.json
 
 [ "$(id -u)" -eq 0 ] || { echo "rode como root (sudo)" >&2; exit 1; }
-[ -n "$AUTHKEY" ] || { echo "uso: $0 <AUTHKEY> [LOGIN_SERVER]" >&2; exit 1; }
+[ -n "$AUTHKEY" ] || { echo "uso: $0 <AUTHKEY> [HS_HOST]" >&2; exit 1; }
 
 apt-get update -qq
 apt-get install -y -qq curl ca-certificates gnupg
@@ -28,6 +29,34 @@ if ! command -v sing-box >/dev/null; then
   apt-get update -qq
   apt-get install -y -qq sing-box
 fi
+
+# cloudflared: abre o Headscale localmente (funciona atrás de CGNAT, só conexão de saída)
+if ! command -v cloudflared >/dev/null; then
+  mkdir -p --mode=0755 /usr/share/keyrings
+  curl -fsSL https://pkg.cloudflare.com/cloudflare-main.gpg -o /usr/share/keyrings/cloudflare-main.gpg
+  echo 'deb [signed-by=/usr/share/keyrings/cloudflare-main.gpg] https://pkg.cloudflare.com/cloudflared any main' \
+    > /etc/apt/sources.list.d/cloudflared.list
+  apt-get update -qq
+  apt-get install -y -qq cloudflared
+fi
+cat > /etc/systemd/system/hs-tunel.service <<UNIT
+[Unit]
+Description=Headscale do sync-out via tunel Cloudflare (127.0.0.1:18080)
+After=network-online.target
+Wants=network-online.target
+Before=tailscaled.service
+
+[Service]
+ExecStart=$(command -v cloudflared) access tcp --hostname ${HS_HOST} --url 127.0.0.1:18080
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+systemctl daemon-reload
+systemctl enable --now hs-tunel
+for _ in $(seq 1 15); do (exec 3<>/dev/tcp/127.0.0.1/18080) 2>/dev/null && break; sleep 1; done
 
 systemctl enable --now tailscaled
 if ! tailscale status --json 2>/dev/null | grep -q '"BackendState": *"Running"'; then

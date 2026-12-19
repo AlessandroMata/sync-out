@@ -50,3 +50,16 @@ fica online. O estado persiste nas próprias subscriptions (não há tabela nova
    `Restart=always`).
 
 3. No painel, "Máquinas Tailscale": marque "usar como saída residencial".
+
+## Acesso ao Headscale pelo túnel Cloudflare (CGNAT)
+
+O w242 está atrás de CGNAT, sem porta de entrada. O Headscale é publicado no túnel Cloudflare
+`sync-out-242` como **TCP** (`hs.originworks.com.br` → `tcp://headscale:8080`). O modo HTTP do
+túnel não serve: a Cloudflare não repassa o upgrade do protocolo de controle do Tailscale (testado
+em 18/12/2026, erro 500 em `/machine/register`).
+
+Cada casa roda `cloudflared access tcp --hostname hs.originworks.com.br --url 127.0.0.1:18080`
+(serviço `hs-tunel`, criado pelo script) e o Tailscale usa `--login-server=http://127.0.0.1:18080`.
+O protocolo de controle do Tailscale (Noise) já é cifrado, então HTTP local é seguro.
+`server_url` do Headscale = `http://127.0.0.1:18080`. O sidecar do sync-out, na mesma rede Docker,
+usa `http://headscale:8080` direto. Provado em 18/12/2026: cliente de teste registrou e ficou Running.

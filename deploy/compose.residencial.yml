@@ -10,7 +10,7 @@ services:
       TS_AUTHKEY: ${TS_AUTHKEY}
       TS_STATE_DIR: /var/lib/tailscale
       TS_USERSPACE: "false"
-      TS_EXTRA_ARGS: --login-server=https://hs.originworks.com.br --advertise-tags=tag:sync-out
+      TS_EXTRA_ARGS: --login-server=http://headscale:8080 --advertise-tags=tag:sync-out
     cap_add: [NET_ADMIN]
     devices: ["/dev/net/tun:/dev/net/tun"]
     volumes: ["tailscale-state:/var/lib/tailscale"]
