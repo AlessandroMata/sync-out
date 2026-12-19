@@ -817,12 +817,18 @@ export function NodesPage() {
     col.accessor("egress_ip", {
       header: t("IP de saída"),
       cell: (info) => {
-        const val = cleanIP(info.getValue());
+        const probe = cleanIP(info.getValue());
+        const conta = info.row.original.ip_conta;
+        const val = conta ? conta.ip : probe;
         return (
-          <div style={{ maxWidth: "100px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={val}>
+          <div style={{ maxWidth: "100px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={conta ? `${t("IP da conta")} ${conta.conta} (${conta.origem}) · probe ${probe}` : val}>
             {val}
-            {ipsRepetidos.has(info.getValue() ?? "") && (
-              <Badge variant="warning" style={{ marginLeft: 4 }}>IP repetido</Badge>
+            {info.row.original.unico === false ? (
+              <Badge variant="danger" style={{ marginLeft: 4 }}>IP repetido</Badge>
+            ) : (
+              !conta && ipsRepetidos.has(info.getValue() ?? "") && (
+                <Badge variant="warning" style={{ marginLeft: 4 }}>IP repetido</Badge>
+              )
             )}
           </div>
         );

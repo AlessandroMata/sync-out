@@ -13,6 +13,7 @@ import (
 	"github.com/Resinat/Resin/internal/node"
 	"github.com/Resinat/Resin/internal/nodestats"
 	"github.com/Resinat/Resin/internal/platform"
+	"github.com/Resinat/Resin/internal/reservas"
 	"github.com/Resinat/Resin/internal/routing"
 	"github.com/Resinat/Resin/internal/state"
 )
@@ -599,6 +600,8 @@ type NodeSummary struct {
 	nodestats.FalhasResumo
 	IP                               string                  `json:"ip"`         // último IP de egress medido
 	IPsVistos                        []nodestats.IPVistoResp `json:"ips_vistos"` // IPs medidos nas últimas 24 h
+	IPConta                          *reservas.IPContaResp   `json:"ip_conta,omitempty"` // IP medido pelo caminho da conta (o que vale)
+	Unico                            bool                    `json:"unico"`              // false = IP da conta repetido em outra saída ativa
 	Serie24h                         []nodestats.SerieHora   `json:"serie_24h,omitempty"`
 	EgressIP                         string                  `json:"egress_ip,omitempty"`
 	Region                           string                  `json:"region,omitempty"`
@@ -643,6 +646,10 @@ func (s *ControlPlaneService) nodeEntryToSummary(h node.Hash, entry *node.NodeEn
 	}
 	ns.FalhasResumo = nodestats.FalhasGlobal.Resumo(h.Hex(), ns.FailureCount)
 	ns.IPsVistos = nodestats.IPsVistosGlobal.Resp(h.Hex())
+	ns.Unico = true
+	if s.Reservas != nil {
+		ns.IPConta, ns.Unico = s.Reservas.IPContaNode(h.Hex())
+	}
 	if ip := entry.GetEgressIP(); ip.IsValid() {
 		ns.IP = ip.String()
 	}

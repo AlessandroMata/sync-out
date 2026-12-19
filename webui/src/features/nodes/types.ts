@@ -25,6 +25,9 @@ export type NodeSummary = {
   ultimo_erro?: string;
   serie_24h?: { hora: string; sucessos: number; falhas: number }[];
   egress_ip?: string;
+  // IP medido pelo caminho da conta (o que vale); egress_ip é o do probe
+  ip_conta?: { ip: string; conta: string; medido_em: string; origem: string };
+  unico?: boolean;
   reference_latency_ms?: number;
   region?: string;
   last_egress_update?: string;

@@ -197,6 +197,20 @@ func RegisterReservasRoutes(mux *http.ServeMux, m *reservas.Manager, tok ScopedT
 		w.WriteHeader(http.StatusNoContent)
 	})
 
+	central("POST /api/v1/ip-medido", func(w http.ResponseWriter, r *http.Request) {
+		var p reservas.IPMedidoPedido
+		if err := DecodeBody(r, &p); err != nil {
+			WriteError(w, http.StatusBadRequest, "INVALID_ARGUMENT", err.Error())
+			return
+		}
+		res, err := m.IPMedido(p)
+		if err != nil {
+			writeReservasErr(w, err)
+			return
+		}
+		WriteJSON(w, http.StatusCreated, res)
+	})
+
 	central("GET /api/v1/blacklist", func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
 		WriteJSON(w, http.StatusOK, m.Blacklist(q.Get("chave"), q.Get("motivo"), q.Get("tipo")))
@@ -359,7 +373,7 @@ func RegisterReservasRoutes(mux *http.ServeMux, m *reservas.Manager, tok ScopedT
 	for _, p := range []string{
 		"POST /api/v1/reservas", "POST /api/v1/reservas/lote", "DELETE /api/v1/reservas/{chave}/{conta}",
 		"POST /api/v1/bloqueios", "DELETE /api/v1/bloqueios/{saida}/{chave}",
-		"GET /api/v1/blacklist", "POST /api/v1/blacklist/{id}/liberar",
+		"POST /api/v1/ip-medido", "GET /api/v1/blacklist", "POST /api/v1/blacklist/{id}/liberar",
 		"GET /api/v1/tribunais", "GET /api/v1/saidas", "GET /api/v1/eventos", "GET /api/v1/tribunais/config", "PUT /api/v1/tribunais/config",
 		"POST /api/v1/tribunais", "PATCH /api/v1/tribunais/{chave}", "DELETE /api/v1/tribunais/{chave}",
 		"GET /api/v1/tribunais/{chave}/historico", "GET /api/v1/tribunais/{chave}/estatisticas",
