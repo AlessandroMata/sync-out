@@ -17,9 +17,12 @@ export type StatusBloqueio = {
   motivo: string;
 };
 
+export type TribunalNome = { sigla: string; nome: string; uf: string; estado: string };
+
 export type Tribunal = {
   ativo: boolean;
   chave: string;
+  tribunal?: TribunalNome;
   rotulo: string;
   hosts: string[];
   limites: Limites;
@@ -55,7 +58,7 @@ export type Historico = {
   depois: string;
   motivo: string;
   autor: string;
-  origem: "manual" | "deploy" | "regra";
+  origem: "manual" | "deploy" | "regra" | "central";
   quando: number;
 };
 
@@ -69,6 +72,7 @@ export type EstatPonto = {
 
 export type Estatisticas = {
   chave: string;
+  tribunal?: TribunalNome;
   janela: string;
   serie: EstatPonto[];
   totais: {
@@ -86,6 +90,36 @@ export type ConfigDiff = {
   alterados: string[];
   padrao_alterado: boolean;
   aplicado: boolean;
+};
+
+export type CentralTribunal = {
+  chave: string;
+  rotulo: string;
+  hosts: string[] | null;
+  vagas_por_ip: number | null;
+  teto_diario_por_ip: number | null;
+  descanso_minutos: number | null;
+  intervalo_s: number | null;
+  tipos_aceitos: string[] | null;
+  ativo: boolean | null;
+  fonte: string;
+  confianca: number | string | null;
+  atualizado_em: string | number | null;
+  atualizado_por: string;
+  motivo: string;
+  tribunal?: TribunalNome;
+};
+
+export type Divergencia = { chave: string; campo: string; sync_out: unknown; central: unknown };
+
+export type CentralResp = {
+  versao: string;
+  recebido_em: string;
+  ultimo_erro: string;
+  divergencias: Divergencia[];
+  so_no_central: string[];
+  so_no_sync_out: string[];
+  tribunais: CentralTribunal[];
 };
 
 export const TIPOS = ["vpn", "datacenter", "residencial", "isp"] as const;
@@ -114,6 +148,21 @@ export async function listTribunais(): Promise<Tribunal[]> {
     pools_aceitos: t.pools_aceitos ?? [],
     bloqueios: t.bloqueios ?? [],
   }));
+}
+
+export async function getCentral(): Promise<CentralResp> {
+  const data = await apiRequest<CentralResp>(`${base}/central`);
+  return {
+    ...data,
+    divergencias: data.divergencias ?? [],
+    so_no_central: data.so_no_central ?? [],
+    so_no_sync_out: data.so_no_sync_out ?? [],
+    tribunais: data.tribunais ?? [],
+  };
+}
+
+export function aplicarCentral(chave: string, motivo: string) {
+  return apiRequest<unknown>(`${base}/${encodeURIComponent(chave)}/aplicar-central`, { method: "POST", body: { motivo } });
 }
 
 export function patchTribunal(chave: string, body: PatchTribunal) {

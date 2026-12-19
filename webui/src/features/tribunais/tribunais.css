@@ -20,3 +20,6 @@
 .trib-dialog { width: min(600px, 100vw); }
 .trib-tabs { margin-top: 14px; }
 .trib-diff li { font-family: ui-monospace, monospace; font-size: 12px; }
+.trib-central { display: block; margin-top: 2px; }
+.trib-diverge { color: #b45309; font-weight: 600; }
+.trib-diverge-icon { color: #b45309; margin-left: 6px; vertical-align: middle; }

@@ -408,6 +408,7 @@ func (a *resinApp) buildNetworkServers(engine *state.StateEngine) error {
 	} else {
 		cpService.Reservas = rm
 		go rm.Run(context.Background())
+		go rm.RunCentral(context.Background())
 	}
 
 	go cpService.RunTailscaleSync(context.Background(), 30*time.Second)

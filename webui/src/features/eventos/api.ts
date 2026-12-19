@@ -1,10 +1,13 @@
 import { apiRequest } from "../../lib/api-client";
+import type { TribunalNome } from "../tribunais/api";
 
 export type Evento = {
   id: number;
   tipo: string;
   saida: string;
   chave: string;
+  tribunal?: TribunalNome;
+  tribunais?: TribunalNome[];
   motivo: string;
   ip_antigo: string;
   ip_novo: string;

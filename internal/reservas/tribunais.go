@@ -387,12 +387,13 @@ type EstatTotais struct {
 
 // EstatResp is the GET /tribunais/{chave}/estatisticas body: one point per hour.
 type EstatResp struct {
-	Chave   string       `json:"chave"`
-	Rotulo  string       `json:"rotulo,omitempty"` // só para a fixação de ponte
-	Tecnica bool         `json:"tecnica,omitempty"`
-	Janela  string       `json:"janela"`
-	Serie   []EstatPonto `json:"serie"`
-	Totais  EstatTotais  `json:"totais"`
+	Chave    string       `json:"chave"`
+	Tribunal TribunalNome `json:"tribunal"`
+	Rotulo   string       `json:"rotulo,omitempty"` // só para a fixação de ponte
+	Tecnica  bool         `json:"tecnica,omitempty"`
+	Janela   string       `json:"janela"`
+	Serie    []EstatPonto `json:"serie"`
+	Totais   EstatTotais  `json:"totais"`
 }
 
 // Estatisticas returns the hourly series of chave for janela "24h" (default) or "7d".
@@ -422,7 +423,7 @@ func (m *Manager) Estatisticas(chave, janela string) (*EstatResp, error) {
 	for _, r := range rows {
 		por[r.Hora] = r
 	}
-	resp := &EstatResp{Chave: chave, Janela: janela, Tecnica: EhTecnica(chave), Serie: make([]EstatPonto, 0, horas),
+	resp := &EstatResp{Chave: chave, Tribunal: NomeTribunal(chave), Janela: janela, Tecnica: EhTecnica(chave), Serie: make([]EstatPonto, 0, horas),
 		Totais: EstatTotais{Recusas: map[string]int{}}}
 	for h := ini; h <= fim; h += 3600 {
 		r := por[h]

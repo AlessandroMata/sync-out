@@ -498,3 +498,85 @@ func TestTribunalParadoDedupa10Min(t *testing.T) {
 	bloq(t, e, "lista/n1", chaveESAJ)
 	eq(t, e.st.tipos(), []string{reservas.EvTribunalParado, reservas.EvTribunalParado})
 }
+
+// --- troca por bloqueio em N tribunais ---
+
+const cfgMulti = `
+padrao: {vagas_por_ip: 1, teto_diario_por_ip: 500, descanso_minutos: 15, intervalo_s: 5}
+tribunais:
+  - {chave: "8.05:PJE", rotulo: "a"}
+  - {chave: "8.19:PJE", rotulo: "b"}
+  - {chave: "8.26:ESAJ", rotulo: "c"}
+  - {chave: "0.00:PONTE", rotulo: "ponte"}
+`
+
+func optMulti(porHora int) reservas.Options {
+	o := optRot()
+	o.RotacaoMinTribunais, o.RotacaoPorHora = 3, porHora
+	return o
+}
+
+func TestRotacaoMultiTribunais2NaoTroca3Troca(t *testing.T) {
+	e := setupOpt(t, optMulti(3), cfgMulti, nord("n1"), nord("n2")) // n2 livre: sem gatilho de parada
+	bloq(t, e, "lista/n1", "8.05:PJE")
+	bloq(t, e, "lista/n1", "8.19:PJE")
+	eq(t, e.st.tipos(), nil)
+	bloq(t, e, "lista/n1", "8.26:ESAJ")
+	eq(t, e.st.tipos(), []string{reservas.EvRotacaoIniciada, reservas.EvRotacaoConcluida})
+	ev := e.st.ultimo()
+	if ev.Motivo != "bloqueios_em_n_tribunais" || ev.Chave != "8.05:PJE,8.19:PJE,8.26:ESAJ" || ev.Saida != "lista/n1" {
+		t.Fatalf("evento: %+v", ev)
+	}
+	for _, c := range []string{"8.05:PJE", "8.19:PJE", "8.26:ESAJ"} {
+		if e.st.ativo("n1b", c) || e.st.ativo("n1", c) {
+			t.Fatalf("bloqueio de %s deveria ter caído com o IP novo", c)
+		}
+	}
+}
+
+func TestRotacaoMultiTribunaisIgnoraPonteEDesligaComZero(t *testing.T) {
+	e := setupOpt(t, optMulti(3), cfgMulti, nord("n1"), nord("n2"))
+	bloq(t, e, "lista/n1", "8.05:PJE")
+	bloq(t, e, "lista/n1", "8.19:PJE")
+	bloq(t, e, "lista/n1", "0.00:PONTE")
+	eq(t, e.st.tipos(), nil)
+
+	off := optMulti(3)
+	off.RotacaoMinTribunais = 0
+	e = setupOpt(t, off, cfgMulti, nord("n1"), nord("n2"))
+	for _, c := range []string{"8.05:PJE", "8.19:PJE", "8.26:ESAJ"} {
+		bloq(t, e, "lista/n1", c)
+	}
+	eq(t, e.st.tipos(), nil)
+}
+
+func TestRotacaoMultiTribunaisRespeitaTetos(t *testing.T) {
+	// teto por node: n1 já trocou há < 30 min; 3 bloqueios no IP novo não trocam de novo
+	e := setupOpt(t, optMulti(10), cfgMulti, nord("n1"), nord("n2"))
+	for _, c := range []string{"8.05:PJE", "8.19:PJE", "8.26:ESAJ"} {
+		bloq(t, e, "lista/n1", c)
+	}
+	eq(t, e.st.tipos(), []string{reservas.EvRotacaoIniciada, reservas.EvRotacaoConcluida})
+	for _, c := range []string{"8.05:PJE", "8.19:PJE", "8.26:ESAJ"} {
+		bloq(t, e, "lista/n1", c)
+	}
+	if n := len(e.st.tipos()); n != 2 {
+		t.Fatalf("teto por node violado: %v", e.st.tipos())
+	}
+	e.ck.advance(31 * time.Minute)
+	for _, c := range []string{"8.05:PJE", "8.19:PJE", "8.26:ESAJ"} {
+		bloq(t, e, "lista/n1", c)
+	}
+	if n := len(e.st.tipos()); n != 4 {
+		t.Fatalf("depois da janela deveria trocar de novo: %v", e.st.tipos())
+	}
+
+	// teto global: 1 troca/hora; n2 espera
+	e = setupOpt(t, optMulti(1), cfgMulti, nord("n1"), nord("n2"))
+	for _, h := range []string{"lista/n1", "lista/n2"} {
+		for _, c := range []string{"8.05:PJE", "8.19:PJE", "8.26:ESAJ"} {
+			bloq(t, e, h, c)
+		}
+	}
+	eq(t, e.st.tipos(), []string{reservas.EvRotacaoIniciada, reservas.EvRotacaoConcluida})
+}

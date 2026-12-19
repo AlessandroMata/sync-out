@@ -311,6 +311,28 @@ func RegisterReservasRoutes(mux *http.ServeMux, m *reservas.Manager, tok ScopedT
 		WriteJSON(w, http.StatusOK, e)
 	})
 
+	admin := func(pattern string, h http.HandlerFunc) { sub.Handle(pattern, tok.scoped(scopeAdmin, h)) }
+
+	admin("GET /api/v1/tribunais/central", func(w http.ResponseWriter, _ *http.Request) {
+		WriteJSON(w, http.StatusOK, m.Central())
+	})
+
+	admin("POST /api/v1/tribunais/{chave}/aplicar-central", func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Motivo string `json:"motivo"`
+		}
+		if err := DecodeBody(r, &body); err != nil {
+			WriteError(w, http.StatusBadRequest, "INVALID_ARGUMENT", err.Error())
+			return
+		}
+		t, err := m.AplicarCentral(PathParam(r, "chave"), body.Motivo, tok.quem(r))
+		if err != nil {
+			writeReservasErr(w, err)
+			return
+		}
+		WriteJSON(w, http.StatusOK, t)
+	})
+
 	h := RequestBodyLimitMiddleware(maxBody, sub)
 	for _, p := range []string{
 		"POST /api/v1/reservas", "POST /api/v1/reservas/lote", "DELETE /api/v1/reservas/{chave}/{conta}",
@@ -319,6 +341,7 @@ func RegisterReservasRoutes(mux *http.ServeMux, m *reservas.Manager, tok ScopedT
 		"GET /api/v1/tribunais", "GET /api/v1/saidas", "GET /api/v1/eventos", "GET /api/v1/tribunais/config", "PUT /api/v1/tribunais/config",
 		"POST /api/v1/tribunais", "PATCH /api/v1/tribunais/{chave}", "DELETE /api/v1/tribunais/{chave}",
 		"GET /api/v1/tribunais/{chave}/historico", "GET /api/v1/tribunais/{chave}/estatisticas",
+		"GET /api/v1/tribunais/central", "POST /api/v1/tribunais/{chave}/aplicar-central",
 	} {
 		mux.Handle(p, h)
 	}

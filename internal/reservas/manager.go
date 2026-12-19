@@ -83,12 +83,23 @@ type Options struct {
 	RotacaoPorHora    int    // no máx. N trocas por hora no total (default 3)
 	WebhookURL        string // recebe POST JSON de cada evento
 	Sincrono          bool   // verifica parada no mesmo goroutine do POST /bloqueios (testes)
+	// Troca por bloqueio em N tribunais distintos (RESIN_ROTACAO_MIN_TRIBUNAIS; 0 desliga).
+	RotacaoMinTribunais int
+
+	// Sync central (SYNC_URL_CENTRAL, SYNC_TOKEN_SYNC_OUT, SYNC_CENTRAL_INTERVALO).
+	CentralURL       string // vazio = poller desligado
+	CentralToken     string
+	CentralIntervalo time.Duration // default 5m
 }
 
 // OptionsFromEnv reads SYNC_OUT_PROXY_URL_INTERNO / SYNC_OUT_MAQUINA.
 func OptionsFromEnv() Options {
 	o := Options{ProxyURL: os.Getenv("SYNC_OUT_PROXY_URL_INTERNO"), Maquina: os.Getenv("SYNC_OUT_MAQUINA")}
 	rotacaoOptionsFromEnv(&o)
+	o.CentralURL, o.CentralToken = os.Getenv("SYNC_URL_CENTRAL"), os.Getenv("SYNC_TOKEN_SYNC_OUT")
+	if d, err := time.ParseDuration(os.Getenv("SYNC_CENTRAL_INTERVALO")); err == nil && d > 0 {
+		o.CentralIntervalo = d
+	}
 	if o.ProxyURL == "" {
 		o.ProxyURL = "http://sync-out:2260"
 	}
@@ -187,6 +198,11 @@ type Manager struct {
 	rotHora    []time.Time
 
 	purgeAt time.Time // última poda do histórico de bloqueios
+
+	// Snapshot do Sync central. Ordem de lock: mu, depois cmu.
+	cmu  sync.Mutex
+	cen  state.Central
+	cdoc *centralDoc
 }
 
 // RetencaoHistorico é por quanto tempo os bloqueios liberados ficam no histórico.
@@ -234,6 +250,7 @@ func New(be Backend, st Store, opt Options) (*Manager, error) {
 	}
 	m.carregarRotacoes()
 	m.carregarReservas()
+	m.carregarCentral()
 	return m, nil
 }
 
@@ -246,6 +263,8 @@ func (m *Manager) Run(ctx context.Context) {
 	defer fl.Stop()
 	rt := time.NewTicker(30 * time.Second)
 	defer rt.Stop()
+	mt := time.NewTicker(time.Minute)
+	defer mt.Stop()
 	flush := func() {
 		if err := m.FlushEstatisticas(); err != nil {
 			log.Printf("reservas: flush estatisticas: %v", err)
@@ -262,6 +281,8 @@ func (m *Manager) Run(ctx context.Context) {
 		case <-rt.C:
 			m.flushReservas()
 			m.verificarDuplicados()
+		case <-mt.C:
+			m.verificarMultiTribunais()
 		case <-t.C:
 			m.mu.Lock()
 			m.limpar(m.now())
@@ -842,23 +863,24 @@ func (m *Manager) LiberarID(id int64, por, motivo string) error {
 // --- GET /blacklist ---
 
 type BlacklistItem struct {
-	ID                int64    `json:"id"`
-	IP                string   `json:"ip"`
-	Saida             string   `json:"saida"`
-	SaidaTag          string   `json:"saida_tag"`
-	Numero            int      `json:"numero"`
-	Tipo              string   `json:"tipo"`
-	Pool              string   `json:"pool"`
-	Chave             string   `json:"chave"`
-	Rotulo            string   `json:"rotulo"`
-	Motivo            string   `json:"motivo"`
-	Evidencia         string   `json:"evidencia"`
-	Origem            string   `json:"origem"`
-	Inicio            string   `json:"inicio"` // "" quando desconhecido (bloqueio anterior à migração 21)
-	Fim               string   `json:"fim"`
-	SegundosRestantes int      `json:"segundos_restantes"`
-	Vezes7d           int      `json:"vezes_7d"`
-	Saidas            []string `json:"saidas"` // tags de todas as saídas com este IP
+	ID                int64        `json:"id"`
+	IP                string       `json:"ip"`
+	Saida             string       `json:"saida"`
+	SaidaTag          string       `json:"saida_tag"`
+	Numero            int          `json:"numero"`
+	Tipo              string       `json:"tipo"`
+	Pool              string       `json:"pool"`
+	Chave             string       `json:"chave"`
+	Tribunal          TribunalNome `json:"tribunal"`
+	Rotulo            string       `json:"rotulo"`
+	Motivo            string       `json:"motivo"`
+	Evidencia         string       `json:"evidencia"`
+	Origem            string       `json:"origem"`
+	Inicio            string       `json:"inicio"` // "" quando desconhecido (bloqueio anterior à migração 21)
+	Fim               string       `json:"fim"`
+	SegundosRestantes int          `json:"segundos_restantes"`
+	Vezes7d           int          `json:"vezes_7d"`
+	Saidas            []string     `json:"saidas"` // tags de todas as saídas com este IP
 }
 
 type BlacklistResumo struct {
@@ -932,7 +954,7 @@ func (m *Manager) Blacklist(chave, motivo, tipo string) BlacklistResp {
 			}
 		}
 		ate := time.Unix(0, b.AteNs)
-		it := BlacklistItem{ID: b.ID, IP: b.IP, Saida: b.NodeHash, SaidaTag: n.Tag, Numero: n.Numero, Tipo: n.Tipo, Pool: n.Pool, Chave: b.Chave, Rotulo: rotulo,
+		it := BlacklistItem{ID: b.ID, IP: b.IP, Saida: b.NodeHash, SaidaTag: n.Tag, Numero: n.Numero, Tipo: n.Tipo, Pool: n.Pool, Chave: b.Chave, Tribunal: NomeTribunal(b.Chave), Rotulo: rotulo,
 			Motivo: b.Motivo, Evidencia: b.Evidencia, Origem: b.Origem, Fim: ate.UTC().Format(time.RFC3339),
 			SegundosRestantes: int(ate.Sub(now).Seconds()), Vezes7d: vezes, Saidas: []string{}}
 		for _, h := range m.irmaos(b.NodeHash) {
@@ -1033,16 +1055,17 @@ type StatusReserva struct {
 }
 
 type StatusTribunal struct {
-	Ativo           bool     `json:"ativo"`
-	Chave           string   `json:"chave"`
-	Rotulo          string   `json:"rotulo"`
-	Tecnica         bool     `json:"tecnica,omitempty"` // fixação de ponte, não é tribunal
-	Hosts           []string `json:"hosts"`
-	Limites         Limites  `json:"limites"`
-	PrioridadeMax   *int     `json:"prioridade_max,omitempty"`
-	TiposAceitos    []string `json:"tipos_aceitos"`
-	PoolsAceitos    []string `json:"pools_aceitos"`
-	SaidasElegiveis int      `json:"saidas_elegiveis"`
+	Ativo           bool         `json:"ativo"`
+	Chave           string       `json:"chave"`
+	Tribunal        TribunalNome `json:"tribunal"`
+	Rotulo          string       `json:"rotulo"`
+	Tecnica         bool         `json:"tecnica,omitempty"` // fixação de ponte, não é tribunal
+	Hosts           []string     `json:"hosts"`
+	Limites         Limites      `json:"limites"`
+	PrioridadeMax   *int         `json:"prioridade_max,omitempty"`
+	TiposAceitos    []string     `json:"tipos_aceitos"`
+	PoolsAceitos    []string     `json:"pools_aceitos"`
+	SaidasElegiveis int          `json:"saidas_elegiveis"`
 	Ocupacao        struct {
 		Ativas int `json:"ativas"`
 		Total  int `json:"total"`
@@ -1065,7 +1088,7 @@ func (m *Manager) Status() []StatusTribunal {
 	}
 	out := []StatusTribunal{}
 	for _, ef := range m.cfg.Efetivos() {
-		st := StatusTribunal{Ativo: ef.Ativo, Chave: ef.Chave, Rotulo: rotuloDe(ef.Chave, ef.Rotulo), Tecnica: EhTecnica(ef.Chave), Hosts: ef.Hosts, Limites: ef.Limites, PrioridadeMax: ef.PrioridadeMax,
+		st := StatusTribunal{Ativo: ef.Ativo, Chave: ef.Chave, Tribunal: NomeTribunal(ef.Chave), Rotulo: rotuloDe(ef.Chave, ef.Rotulo), Tecnica: EhTecnica(ef.Chave), Hosts: ef.Hosts, Limites: ef.Limites, PrioridadeMax: ef.PrioridadeMax,
 			TiposAceitos: append([]string{}, ef.TiposAceitos...), PoolsAceitos: append([]string{}, ef.PoolsAceitos...),
 			UsoDiario: []StatusUso{}, Bloqueios: []StatusBloqueio{}, Reservas: []StatusReserva{}}
 		elegIP, totIP := map[string]bool{}, map[string]bool{} // IPs distintos, não saídas

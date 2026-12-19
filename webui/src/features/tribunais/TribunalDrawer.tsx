@@ -9,10 +9,13 @@ import { Input } from "../../components/ui/Input";
 import { Textarea } from "../../components/ui/Textarea";
 import { useI18n } from "../../i18n";
 import {
+  type CentralTribunal,
+  type Divergencia,
   type Estatisticas,
   type PatchTribunal,
   type Tribunal,
   TIPOS,
+  aplicarCentral,
   deleteTribunal,
   getEstatisticas,
   getHistorico,
@@ -21,12 +24,15 @@ import {
   unblock,
 } from "./api";
 import { formatCountdown } from "./countdown";
+import { tribunalLabel } from "./nome";
 
 type Tab = "stats" | "hist" | "bloq";
 type Notify = (tone: "success" | "error", text: string) => void;
 
 type Props = {
   tribunal: Tribunal;
+  central?: CentralTribunal;
+  divergencias: Divergencia[];
   now: number;
   onClose: () => void;
   onChanged: () => void;
@@ -87,7 +93,7 @@ function StatsChart({ stats }: { stats: Estatisticas }) {
   );
 }
 
-export function TribunalDrawer({ tribunal, now, onClose, onChanged, notify }: Props) {
+export function TribunalDrawer({ tribunal, central, divergencias, now, onClose, onChanged, notify }: Props) {
   const { t } = useI18n();
   const queryClient = useQueryClient();
   const cur = tribunal.limites;
@@ -163,6 +169,29 @@ export function TribunalDrawer({ tribunal, now, onClose, onChanged, notify }: Pr
     onError: (e) => notify("error", tribunaisErrorMessage(e)),
   });
 
+  const applyCentral = useMutation({
+    mutationFn: () => aplicarCentral(tribunal.chave, motivo.trim()),
+    onSuccess: () => {
+      notify("success", t("已应用中央配置"));
+      onChanged();
+      void queryClient.invalidateQueries({ queryKey: ["tribunal-hist", tribunal.chave] });
+      onClose(); // o formulário local parte dos valores antigos: reabrir com os novos
+    },
+    onError: (e) => notify("error", tribunaisErrorMessage(e)),
+  });
+  const divCampos = new Set(divergencias.map((d) => d.campo));
+  const centralVal = (value: unknown): string => {
+    if (value === null || value === undefined) return `— (${t("保持当前值")})`;
+    if (Array.isArray(value)) return value.length ? value.join(", ") : "∅";
+    if (typeof value === "boolean") return value ? t("启用") : t("已停用");
+    return String(value);
+  };
+  const hint = (campo: string, value: unknown) =>
+    central ? (
+      <span className={`trib-sub trib-central${divCampos.has(campo) ? " trib-diverge" : ""}`}>
+        {t("中央")}: {centralVal(campo === "rotulo" && !value ? null : value)}
+      </span>
+    ) : null;
   const release = useMutation({
     mutationFn: (saida: string) => unblock(saida, tribunal.chave),
     onSuccess: () => {
@@ -213,15 +242,18 @@ export function TribunalDrawer({ tribunal, now, onClose, onChanged, notify }: Pr
     ["hist", t("历史")],
     ["bloq", t("封锁")],
   ];
-  const origemVariant = { manual: "neutral", deploy: "info", regra: "accent" } as const;
+  const origemVariant = { manual: "neutral", deploy: "info", regra: "accent", central: "info" } as const;
 
   return (
     <div className="drawer-overlay" role="dialog" aria-modal="true" aria-label={tribunal.chave} onClick={onClose}>
       <Card className="drawer-panel" onClick={(event) => event.stopPropagation()}>
         <div className="drawer-header">
           <div>
-            <h3>{tribunal.rotulo || tribunal.chave}</h3>
-            <p>{tribunal.chave}</p>
+            <h3>{tribunalLabel(tribunal.chave, tribunal.tribunal) === tribunal.chave ? tribunal.rotulo || tribunal.chave : tribunalLabel(tribunal.chave, tribunal.tribunal)}</h3>
+            <p>
+              {tribunal.chave}
+              {tribunal.rotulo ? ` · ${tribunal.rotulo}` : ""}
+            </p>
           </div>
           <div className="drawer-header-actions">
             <Button variant="ghost" size="sm" aria-label={t("关闭")} onClick={onClose}>
@@ -234,22 +266,27 @@ export function TribunalDrawer({ tribunal, now, onClose, onChanged, notify }: Pr
           <div className="row-gap-sm">
             <label className="field-label">{t("名称")}</label>
             <Input value={rotulo} onChange={(event) => setRotulo(event.target.value)} />
+            {hint("rotulo", central?.rotulo)}
           </div>
           <div className="row-gap-sm">
             <label className="field-label">{t("每 IP 名额")}</label>
             <Input type="number" min={1} value={vagas} onChange={(event) => setVagas(event.target.value)} />
+            {hint("vagas_por_ip", central?.vagas_por_ip)}
           </div>
           <div className="row-gap-sm">
             <label className="field-label">{t("每日上限（0 = 无上限）")}</label>
             <Input type="number" min={0} value={teto} onChange={(event) => setTeto(event.target.value)} />
+            {hint("teto_diario_por_ip", central?.teto_diario_por_ip)}
           </div>
           <div className="row-gap-sm">
             <label className="field-label">{t("休息（分钟）")}</label>
             <Input type="number" min={0} value={descanso} onChange={(event) => setDescanso(event.target.value)} />
+            {hint("descanso_minutos", central?.descanso_minutos)}
           </div>
           <div className="row-gap-sm">
             <label className="field-label">{t("间隔（秒）")}</label>
             <Input type="number" min={0} value={intervalo} onChange={(event) => setIntervalo(event.target.value)} />
+            {hint("intervalo_s", central?.intervalo_s)}
           </div>
           <div className="row-gap-sm">
             <label className="field-label">{t("接受类型")}</label>
@@ -262,6 +299,7 @@ export function TribunalDrawer({ tribunal, now, onClose, onChanged, notify }: Pr
               ))}
             </div>
             <span className="trib-sub">{t("不选 = 任意类型")}</span>
+            {hint("tipos_aceitos", central?.tipos_aceitos)}
           </div>
           <div className="row-gap-sm">
             <label className="field-label">{t("接受池")}</label>
@@ -282,18 +320,40 @@ export function TribunalDrawer({ tribunal, now, onClose, onChanged, notify }: Pr
           <div className="row-gap-sm field-span-2">
             <label className="field-label">{t("主机（每行一个）")}</label>
             <Textarea rows={3} value={hosts} onChange={(event) => setHosts(event.target.value)} />
+            {hint("hosts", central?.hosts)}
           </div>
           <div className="row-gap-sm">
             <label className="trib-check">
               <input type="checkbox" checked={ativo} onChange={(event) => setAtivo(event.target.checked)} />
               {t("启用")}
             </label>
+            {hint("ativo", central?.ativo)}
           </div>
           <div className="row-gap-sm field-span-2">
             <label className="field-label">{t("原因（必填）")}</label>
             <Input value={motivo} onChange={(event) => setMotivo(event.target.value)} />
           </div>
         </div>
+
+        {central ? (
+          <div className="callout trib-confirm">
+            <div>
+              <strong>{t("中央配置")}</strong>
+              <p>
+                {t("来源")}: {central.fonte || "-"} · {t("可信度")}: {central.confianca ?? "-"} · {t("更新者")}: {central.atualizado_por || "-"}
+                {central.atualizado_em ? ` (${String(central.atualizado_em)})` : ""} · {t("原因")}: {central.motivo || "-"}
+              </p>
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={applyCentral.isPending}
+                onClick={() => (motivo.trim() ? applyCentral.mutate() : notify("error", t("必须填写原因")))}
+              >
+                {t("应用中央配置")}
+              </Button>
+            </div>
+          </div>
+        ) : null}
 
         {confirm ? (
           <div className="callout trib-confirm">
