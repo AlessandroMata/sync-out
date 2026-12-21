@@ -211,3 +211,39 @@ func TestCleanupSubscriptionCircuitOpenNodes_SubscriptionNotFound(t *testing.T) 
 		t.Fatalf("error code = %q, want NOT_FOUND", svcErr.Code)
 	}
 }
+
+func TestRotateSubscription_DescartaTodosOsServidoresDaNord(t *testing.T) {
+	cp, subMgr, pool := newCleanupSubscriptionTestService()
+	nord := subscription.NewSubscription("nord", "nord", "", true, false)
+	nord.SetSourceType(subscription.SourceTypeNordVPN)
+	subMgr.Register(nord)
+	var hashes []node.Hash
+	for i, ip := range []string{"5.5.5.5", "6.6.6.6"} {
+		raw := []byte(`{"type":"wireguard","server":"` + ip + `"}`)
+		h := node.HashFromRawOptions(raw)
+		pool.AddNodeFromSub(h, raw, nord.ID)
+		nord.ManagedNodes().StoreNode(h, subscription.ManagedNode{Tags: []string{[]string{"br1", "br2"}[i]}})
+		e, _ := pool.GetEntry(h)
+		o := testutil.NewNoopOutbound()
+		e.Outbound.Store(&o)
+		hashes = append(hashes, h)
+	}
+
+	n, err := cp.RotateSubscription(nord.ID)
+	if err != nil || n != 2 {
+		t.Fatalf("rotate = %d, %v; want 2, nil", n, err)
+	}
+	for _, h := range hashes {
+		if m, _ := nord.ManagedNodes().LoadNode(h); !m.Evicted {
+			t.Fatalf("node %s não foi descartado", h.Hex())
+		}
+	}
+
+	outra := subscription.NewSubscription("isp", "isp", "", true, false)
+	outra.SetSourceType(subscription.SourceTypeLocal)
+	subMgr.Register(outra)
+	var se *ServiceError
+	if _, err := cp.RotateSubscription(outra.ID); !errors.As(err, &se) {
+		t.Fatalf("rotate em assinatura não-nord deveria recusar, veio %v", err)
+	}
+}
