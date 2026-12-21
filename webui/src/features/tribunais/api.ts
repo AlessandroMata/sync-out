@@ -30,6 +30,8 @@ export type Tribunal = {
   uso_diario: { saida: string; saida_tag: string; ip: string; usos: number }[];
   bloqueios: StatusBloqueio[];
   reservas: { conta: string; saida_tag: string; expira_em: string }[];
+  processos_minuto: number;
+  processos_hora: number;
 };
 
 export type PatchTribunal = {

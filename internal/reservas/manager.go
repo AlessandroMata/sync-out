@@ -142,6 +142,7 @@ type Manager struct {
 	res  map[rkey]*reserva
 	bloq map[bkey]state.Bloqueio
 	uso  map[bkey]int
+	ini  map[string][]time.Time // inícios de processo (reserva nova) por chave, última hora
 	dia  string
 	emu  sync.Mutex // guards est (lock order: mu, then emu)
 	est  map[estKey]*estAcc
@@ -155,7 +156,7 @@ func New(be Backend, st Store, opt Options) (*Manager, error) {
 	}
 	m := &Manager{be: be, st: st, opt: opt, now: time.Now, loc: loc,
 		cfg: Config{Padrao: DefaultLimites}, res: map[rkey]*reserva{},
-		bloq: map[bkey]state.Bloqueio{}, uso: map[bkey]int{}, est: map[estKey]*estAcc{}}
+		bloq: map[bkey]state.Bloqueio{}, uso: map[bkey]int{}, ini: map[string][]time.Time{}, est: map[estKey]*estAcc{}}
 	if m.yml, err = st.GetTribunaisConfig(); err != nil {
 		return nil, err
 	}
@@ -478,6 +479,7 @@ func (m *Manager) reservar(p Pedido) (*Reserva, error) {
 	}
 	m.res[k] = r
 	m.uso[bkey{n.Hash, p.Chave}]++
+	m.ini[p.Chave] = append(m.ini[p.Chave], now)
 	if err := m.st.IncUsoDiario(m.dia, n.Hash, p.Chave); err != nil {
 		log.Printf("reservas: persist uso diario: %v", err)
 	}
@@ -639,6 +641,26 @@ type StatusTribunal struct {
 	UsoDiario []StatusUso      `json:"uso_diario"`
 	Bloqueios []StatusBloqueio `json:"bloqueios"`
 	Reservas  []StatusReserva  `json:"reservas"`
+	// Vazão: processos iniciados (reserva nova; renovação não conta) no último minuto e na última hora.
+	ProcessosMinuto int `json:"processos_minuto"`
+	ProcessosHora   int `json:"processos_hora"`
+}
+
+// vazao poda inícios com mais de 1 h e conta os do último minuto e da hora.
+func (m *Manager) vazao(chave string, now time.Time) (minuto, hora int) {
+	ts := m.ini[chave]
+	i := 0
+	for i < len(ts) && now.Sub(ts[i]) >= time.Hour {
+		i++
+	}
+	ts = ts[i:]
+	m.ini[chave] = ts
+	for _, t := range ts {
+		if now.Sub(t) < time.Minute {
+			minuto++
+		}
+	}
+	return minuto, len(ts)
 }
 
 // Status reports every configured chave.
@@ -657,6 +679,7 @@ func (m *Manager) Status() []StatusTribunal {
 		st := StatusTribunal{Ativo: ef.Ativo, Chave: ef.Chave, Rotulo: ef.Rotulo, Hosts: ef.Hosts, Limites: ef.Limites, PrioridadeMax: ef.PrioridadeMax,
 			TiposAceitos: append([]string{}, ef.TiposAceitos...),
 			UsoDiario:    []StatusUso{}, Bloqueios: []StatusBloqueio{}, Reservas: []StatusReserva{}}
+		st.ProcessosMinuto, st.ProcessosHora = m.vazao(ef.Chave, now)
 		for _, n := range nodes {
 			if _, blk := m.bloqueado(n.Hash, ef.Chave, now); n.Healthy && ef.aceita(n.Tipo) && !blk {
 				st.SaidasElegiveis++

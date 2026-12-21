@@ -517,3 +517,27 @@ func TestHTTPTribunaisStatus(t *testing.T) {
 		t.Fatalf("status: %+v", p)
 	}
 }
+
+func TestVazaoProcessosPorMinutoEHora(t *testing.T) {
+	e := setup(t, cfgYAML, node("n1", 10, 1), node("n2", 10, 1))
+	for _, c := range []string{"c1", "c2"} {
+		if _, err := e.m.Reservar(ped("8.05:PJE", c)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := e.m.Reservar(ped("8.05:PJE", "c1")); err != nil { // renovação: não conta
+		t.Fatal(err)
+	}
+	st := e.m.Status()[0]
+	if st.ProcessosMinuto != 2 || st.ProcessosHora != 2 {
+		t.Fatalf("minuto=%d hora=%d, want 2/2", st.ProcessosMinuto, st.ProcessosHora)
+	}
+	e.ck.advance(2 * time.Minute)
+	if st = e.m.Status()[0]; st.ProcessosMinuto != 0 || st.ProcessosHora != 2 {
+		t.Fatalf("após 2 min: minuto=%d hora=%d, want 0/2", st.ProcessosMinuto, st.ProcessosHora)
+	}
+	e.ck.advance(time.Hour)
+	if st = e.m.Status()[0]; st.ProcessosHora != 0 {
+		t.Fatalf("após 1 h: hora=%d, want 0", st.ProcessosHora)
+	}
+}

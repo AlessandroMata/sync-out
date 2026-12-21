@@ -205,6 +205,7 @@ export function TribunaisPage() {
                 <th>{t("每日上限")}</th>
                 <th>{t("可用出口")}</th>
                 <th>{t("占用")}</th>
+                <th title={t("最近一分钟 / 最近一小时开始的处理数")}>{t("处理/分钟")}</th>
                 <th>{t("封锁")}</th>
               </tr>
             </thead>
@@ -237,6 +238,10 @@ export function TribunaisPage() {
                       {item.ocupacao.ativas} / {item.ocupacao.total}
                     </td>
                     <td>
+                      <strong>{item.processos_minuto}</strong>
+                      <div className="trib-sub">{t("{{count}} / 小时", { count: item.processos_hora })}</div>
+                    </td>
+                    <td>
                       {item.bloqueios.length === 0 ? "-" : null}
                       {item.bloqueios.map((b) => (
                         <span key={b.saida} className="trib-bloq" title={b.motivo}>
@@ -249,7 +254,7 @@ export function TribunaisPage() {
               })}
               {items.length === 0 ? (
                 <tr>
-                  <td colSpan={8}>{query.isLoading ? t("加载中...") : t("没有符合条件的法院")}</td>
+                  <td colSpan={9}>{query.isLoading ? t("加载中...") : t("没有符合条件的法院")}</td>
                 </tr>
               ) : null}
             </tbody>
