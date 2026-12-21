@@ -161,6 +161,22 @@ func HandleRefreshSubscription(cp *service.ControlPlaneService) http.HandlerFunc
 	}
 }
 
+// HandleRotateSubscription returns a handler for POST /api/v1/subscriptions/{id}/actions/rotate.
+func HandleRotateSubscription(cp *service.ControlPlaneService) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		id, ok := requireUUIDPathParam(w, r, "id", "subscription_id")
+		if !ok {
+			return
+		}
+		n, err := cp.RotateSubscription(id)
+		if err != nil {
+			writeServiceError(w, err)
+			return
+		}
+		WriteJSON(w, http.StatusOK, map[string]int{"rotated_count": n})
+	}
+}
+
 // HandleCleanupSubscriptionCircuitOpenNodes returns a handler for
 // POST /api/v1/subscriptions/{id}/actions/cleanup-circuit-open-nodes.
 func HandleCleanupSubscriptionCircuitOpenNodes(cp *service.ControlPlaneService) http.HandlerFunc {

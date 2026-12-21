@@ -678,6 +678,37 @@ func (s *ControlPlaneService) RefreshSubscription(id string) error {
 	return nil
 }
 
+// RotateSubscription troca todos os servidores de uma assinatura NordVPN: marca todos como
+// descartados (o refresh trata descartado como morto e não o escolhe de novo) e refaz a lista
+// pelas recomendações da NordVPN. Devolve quantos servidores saíram.
+func (s *ControlPlaneService) RotateSubscription(id string) (int, error) {
+	sub := s.SubMgr.Lookup(id)
+	if sub == nil {
+		return 0, notFound("subscription not found")
+	}
+	if sub.SourceType() != subscription.SourceTypeNordVPN {
+		return 0, invalidArg("rotate: only allowed for nordvpn subscription")
+	}
+	var (
+		n       int
+		evicted []node.Hash
+	)
+	sub.WithOpLock(func() {
+		n, evicted = topology.CleanupSubscriptionNodesWithConfirmNoLock(
+			sub, s.Pool, func(*node.NodeEntry) bool { return true }, nil,
+		)
+	})
+	if s.Engine != nil {
+		for _, h := range evicted {
+			s.Engine.MarkSubscriptionNode(id, h.Hex())
+		}
+	}
+	if s.Scheduler != nil {
+		s.Scheduler.UpdateSubscription(sub)
+	}
+	return n, nil
+}
+
 // CleanupSubscriptionCircuitOpenNodes removes problematic nodes from a subscription.
 // It marks nodes as evicted (while keeping managed hashes) for nodes currently
 // circuit-open, and nodes with no outbound while carrying a non-empty last error.
